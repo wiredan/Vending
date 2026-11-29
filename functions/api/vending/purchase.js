@@ -45,7 +45,12 @@ export async function onRequestPost(context) {
     const networkSlug = String(body?.networkSlug || network).trim();
     const dataType = String(body?.dataType || (orderType === 'airtime' || isVoucher ? 'airtime' : 'data')).trim().toLowerCase();
     const productCode = String(body?.productCode || '').trim();
-    const planName = maskGateway(String(body?.planName || (orderType === 'airtime' ? `${network.toUpperCase()} Airtime` : productCode || `${network.toUpperCase()} Bundle`)).trim());
+    const planName = maskGateway(
+      String(
+        body?.planName ||
+          (orderType === 'airtime' ? `${network.toUpperCase()} Airtime` : productCode || `${network.toUpperCase()} Bundle`)
+      ).trim()
+    );
     const phone = String(body?.phone || '').trim();
     const quantity = isVoucher ? Math.max(1, Math.min(50, Number(body?.quantity || 1))) : 1;
 
@@ -133,60 +138,58 @@ export async function onRequestPost(context) {
     const newBalance = Number((currentBalance - totalCharge).toFixed(2));
     const orderId = crypto.randomUUID();
     const ledgerId = crypto.randomUUID();
+    const ledgerUserId = userRow.uuid || userRow.id;
     const vouchers = isVoucher
       ? Array.from({ length: quantity }, (_, idx) => buildVoucherSlip(network, unitAmount, idx, gatewayRef))
       : [];
 
-    await env.DB
-      .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-      .bind(newBalance, userRow.id)
-      .run();
-
-    await env.DB
-      .prepare(
-        `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
-         VALUES (?, ?, 'debit', ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        ledgerId,
-        userRow.uuid || userRow.id,
-        totalCharge,
-        currentBalance,
-        newBalance,
-        orderId,
-        `${orderType.toUpperCase()} - ${planName}`
-      )
-      .run();
-
-    await env.DB
-      .prepare(
-        `INSERT INTO vending_orders (
-          id, user_id, user_uuid, user_name, type, network, network_slug, data_type,
-          product_code, product_name, recipient_phone, amount, retail_price, margin_percent,
-          is_voucher, quantity, status, gateway_ref, vouchers_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`
-      )
-      .bind(
-        orderId,
-        userRow.uuid || userRow.id,
-        userRow.uuid || userRow.id,
-        userRow.full_name || userRow.email,
-        orderType,
-        network,
-        networkSlug,
-        dataType,
-        productCode,
-        planName,
-        phone,
-        totalCharge,
-        unitAmount,
-        marginPercent,
-        isVoucher ? 1 : 0,
-        quantity,
-        gatewayRef,
-        vouchers.length > 0 ? JSON.stringify(vouchers) : null
-      )
-      .run();
+    await env.DB.batch([
+      env.DB
+        .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .bind(newBalance, userRow.id),
+      env.DB
+        .prepare(
+          `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
+           VALUES (?, ?, 'debit', ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          ledgerId,
+          ledgerUserId,
+          totalCharge,
+          currentBalance,
+          newBalance,
+          orderId,
+          `${orderType.toUpperCase()} - ${planName}`
+        ),
+      env.DB
+        .prepare(
+          `INSERT INTO vending_orders (
+            id, user_id, user_uuid, user_name, type, network, network_slug, data_type,
+            product_code, product_name, recipient_phone, amount, retail_price, margin_percent,
+            is_voucher, quantity, status, gateway_ref, vouchers_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`
+        )
+        .bind(
+          orderId,
+          ledgerUserId,
+          ledgerUserId,
+          userRow.full_name || userRow.email,
+          orderType,
+          network,
+          networkSlug,
+          dataType,
+          productCode,
+          planName,
+          phone,
+          totalCharge,
+          unitAmount,
+          marginPercent,
+          isVoucher ? 1 : 0,
+          quantity,
+          gatewayRef,
+          vouchers.length > 0 ? JSON.stringify(vouchers) : null
+        ),
+    ]);
 
     return jsonResponse({
       success: true,
