@@ -5,4 +5,4 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "wiredan-vending-db"
-database_id = "PASTE-REAL-D1-DATABASE-UUID-HERE"
+database_id = "A48dd0f8-c19e-4556-8073-aa953c824179"
