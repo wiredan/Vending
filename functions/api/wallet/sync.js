@@ -26,11 +26,12 @@ export async function onRequestPost(context) {
 
     let syncedNewDeposits = 0;
     let currentBalance = Number(userRow.balance) || 0;
+    const ledgerUserId = userRow.uuid || userRow.id;
 
     if (env?.PAYSTACK_SECRET_KEY && userRow.virtual_account_number) {
       try {
         const paystackRes = await fetch(
-          `https://api.paystack.co/transaction?status=success&perPage=20`,
+          'https://api.paystack.co/transaction?status=success&perPage=20',
           {
             headers: {
               Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`,
@@ -43,7 +44,9 @@ export async function onRequestPost(context) {
 
         for (const tx of txList) {
           const txEmail = String(tx?.customer?.email || '').trim().toLowerCase();
-          const txAcct = String(tx?.authorization?.receiver_bank_account_number || tx?.metadata?.receiver_account_number || '').trim();
+          const txAcct = String(
+            tx?.authorization?.receiver_bank_account_number || tx?.metadata?.receiver_account_number || ''
+          ).trim();
           const matchesUser =
             (userRow.email && txEmail && txEmail === String(userRow.email).toLowerCase()) ||
             (userRow.virtual_account_number && txAcct && txAcct === String(userRow.virtual_account_number));
@@ -61,21 +64,28 @@ export async function onRequestPost(context) {
 
           if (!existingLedger) {
             const beforeBal = currentBalance;
-            const afterBal = beforeBal + amountNaira;
+            const afterBal = Number((beforeBal + amountNaira).toFixed(2));
             const ledgerId = crypto.randomUUID();
 
-            await env.DB
-              .prepare(
-                `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
-                 VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
-              )
-              .bind(ledgerId, userRow.uuid || userRow.id, amountNaira, beforeBal, afterBal, ref, 'Virtual account bank transfer deposit')
-              .run();
-
-            await env.DB
-              .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-              .bind(afterBal, userRow.id)
-              .run();
+            await env.DB.batch([
+              env.DB
+                .prepare(
+                  `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
+                   VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+                )
+                .bind(
+                  ledgerId,
+                  ledgerUserId,
+                  amountNaira,
+                  beforeBal,
+                  afterBal,
+                  ref,
+                  'Virtual account bank transfer deposit'
+                ),
+              env.DB
+                .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+                .bind(afterBal, userRow.id),
+            ]);
 
             currentBalance = afterBal;
             syncedNewDeposits += 1;
