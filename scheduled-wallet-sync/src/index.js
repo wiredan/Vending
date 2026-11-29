@@ -255,28 +255,41 @@ export async function runWalletSync(env) {
 
 export default {
   async fetch(request, env) {
-    const authHeader = request.headers.get('Authorization') || '';
-    if (!env?.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
-      return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    const url = new URL(request.url);
+
+    if (url.pathname === '/api/wallet/sync') {
+      const authHeader = request.headers.get('Authorization') || '';
+      if (!env?.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
+        return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      try {
+        const summary = await runWalletSync(env);
+        return new Response(JSON.stringify(summary), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      } catch (err) {
+        return new Response(
+          JSON.stringify({ ok: false, error: err?.message || 'Wallet sync failed.' }),
+          {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      }
     }
 
-    try {
-      const summary = await runWalletSync(env);
-      return new Response(JSON.stringify(summary), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } catch (err) {
-      return new Response(
-        JSON.stringify({ ok: false, error: err?.message || 'Wallet sync failed.' }),
-        {
-          status: 500,
-          headers: { 'Content-Type': 'application/json' },
-        }
-      );
+    if (env?.ASSETS) {
+      return env.ASSETS.fetch(request);
     }
+
+    return new Response(JSON.stringify({ ok: false, error: 'Assets binding missing.' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
   },
 };
