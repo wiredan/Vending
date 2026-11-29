@@ -1,112 +1,69 @@
-async function paystackGet(path, secretKey) {
-  const res = await fetch(`https://api.paystack.co${path}`, {
-    headers: {
-      Authorization: `Bearer ${secretKey}`,
-      'Content-Type': 'application/json',
-    },
-  });
-  if (!res.ok) return null;
-  return await res.json().catch(() => null);
+async function fetchRecentSuccessfulTransactions(secretKey, perPage = 50) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+
+  try {
+    const res = await fetch(
+      `https://api.paystack.co/transaction?status=success&perPage=${perPage}`,
+      {
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          'Content-Type': 'application/json',
+        },
+        ...(controller ? { signal: controller.signal } : {}),
+      }
+    );
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => null);
+    return Array.isArray(data?.data) ? data.data : [];
+  } catch {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
-async function syncUserDeposits(env, userRow, secretKey) {
-  let currentBalance = Number(userRow.balance) || 0;
-  let creditedCount = 0;
-  const ledgerUserId = userRow.uuid || userRow.id;
-  const targetAccount = String(userRow.virtual_account_number || '').trim();
-  const targetEmail = String(userRow.email || '').trim().toLowerCase();
+function indexUsersForMatching(users) {
+  const byAccount = new Map();
+  const byEmail = new Map();
 
-  let txList = [];
+  for (const user of users) {
+    const acct = String(user?.virtual_account_number || '').trim();
+    const email = String(user?.email || '').trim().toLowerCase();
+    if (acct && !byAccount.has(acct)) {
+      byAccount.set(acct, user);
+    }
+    if (email && !byEmail.has(email)) {
+      byEmail.set(email, user);
+    }
+  }
 
-  if (targetEmail) {
-    const custRes = await paystackGet(
-      `/customer/${encodeURIComponent(targetEmail)}`,
-      secretKey
-    );
-    const customerId = custRes?.data?.id;
-    if (customerId) {
-      const txRes = await paystackGet(
-        `/transaction?customer=${encodeURIComponent(String(customerId))}&status=success&perPage=25`,
-        secretKey
-      );
-      if (Array.isArray(txRes?.data)) {
-        txList = txRes.data;
+  return { byAccount, byEmail };
+}
+
+async function getExistingReferences(db, references) {
+  const existing = new Set();
+  if (!references.length) return existing;
+
+  // SQLite/D1 bound parameter safety chunking
+  const chunkSize = 50;
+  for (let i = 0; i < references.length; i += chunkSize) {
+    const chunk = references.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const res = await db
+      .prepare(`SELECT reference FROM wallet_ledger WHERE reference IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+
+    const rows = Array.isArray(res?.results) ? res.results : [];
+    for (const row of rows) {
+      if (row?.reference) {
+        existing.add(String(row.reference));
       }
     }
   }
 
-  if (txList.length === 0) {
-    const fallbackRes = await paystackGet('/transaction?status=success&perPage=25', secretKey);
-    if (Array.isArray(fallbackRes?.data)) {
-      txList = fallbackRes.data;
-    }
-  }
-
-  for (const tx of txList) {
-    const txEmail = String(tx?.customer?.email || '').trim().toLowerCase();
-    const txAcct = String(
-      tx?.authorization?.receiver_bank_account_number ||
-        tx?.metadata?.receiver_account_number ||
-        ''
-    ).trim();
-
-    const matchesUser =
-      (targetAccount && txAcct && txAcct === targetAccount) ||
-      (targetEmail && txEmail && txEmail === targetEmail);
-
-    if (!matchesUser) continue;
-
-    const ref = String(tx?.reference || '').trim();
-    const amountNaira = Number(Number(tx?.amount || 0) / 100);
-    if (!ref || !Number.isFinite(amountNaira) || amountNaira <= 0) continue;
-
-    const existing = await env.DB
-      .prepare('SELECT id FROM wallet_ledger WHERE reference = ? LIMIT 1')
-      .bind(ref)
-      .first();
-
-    if (existing) continue;
-
-    const beforeBal = currentBalance;
-    const afterBal = Number((beforeBal + amountNaira).toFixed(2));
-    const ledgerId = crypto.randomUUID();
-
-    try {
-      await env.DB.batch([
-        env.DB
-          .prepare(
-            `INSERT INTO wallet_ledger (
-              id, user_id, entry_type, amount, balance_before, balance_after, reference, description
-            ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
-          )
-          .bind(
-            ledgerId,
-            ledgerUserId,
-            amountNaira,
-            beforeBal,
-            afterBal,
-            ref,
-            `Auto-synced bank transfer (${targetAccount || targetEmail})`
-          ),
-        env.DB
-          .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-          .bind(afterBal, userRow.id),
-      ]);
-
-      currentBalance = afterBal;
-      creditedCount += 1;
-    } catch {
-      const refreshed = await env.DB
-        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-        .bind(userRow.id)
-        .first();
-      if (refreshed) {
-        currentBalance = Number(refreshed.balance) || currentBalance;
-      }
-    }
-  }
-
-  return { creditedCount, currentBalance };
+  return existing;
 }
 
 export async function runScheduledSync(env) {
@@ -119,31 +76,187 @@ export async function runScheduledSync(env) {
     return { ok: false, reason: 'missing_paystack_secret' };
   }
 
+  // 1 D1 query: fetch users that have a dedicated virtual account
   const usersRes = await env.DB
     .prepare(
       `SELECT id, uuid, email, balance, virtual_account_number
        FROM users
        WHERE virtual_account_number IS NOT NULL
-         AND TRIM(virtual_account_number) != ''
-       ORDER BY updated_at DESC
-       LIMIT 100`
+         AND TRIM(virtual_account_number) != ''`
     )
     .all();
 
   const users = Array.isArray(usersRes?.results) ? usersRes.results : [];
-  let totalCreditedUsers = 0;
+  if (users.length === 0) {
+    return {
+      ok: true,
+      paystackCalls: 0,
+      checkedUsers: 0,
+      creditedTransactions: 0,
+    };
+  }
 
-  for (const userRow of users) {
-    const result = await syncUserDeposits(env, userRow, secretKey);
-    if (result.creditedCount > 0) {
-      totalCreditedUsers += 1;
+  // 1 Paystack API request per cron execution
+  const txList = await fetchRecentSuccessfulTransactions(secretKey, 50);
+  if (txList.length === 0) {
+    return {
+      ok: true,
+      paystackCalls: 1,
+      checkedUsers: users.length,
+      creditedTransactions: 0,
+    };
+  }
+
+  const { byAccount, byEmail } = indexUsersForMatching(users);
+  const runningBalances = new Map(
+    users.map((u) => [String(u.id), Number(u.balance) || 0])
+  );
+
+  // Filter transactions down to valid positive amounts that match a virtual-account user
+  const matchedCandidates = [];
+  const seenRefsInBatch = new Set();
+
+  for (const tx of txList) {
+    const ref = String(tx?.reference || '').trim();
+    const amountNaira = Number(Number(tx?.amount || 0) / 100);
+    if (!ref || !Number.isFinite(amountNaira) || amountNaira <= 0) continue;
+    if (seenRefsInBatch.has(ref)) continue;
+
+    const txAcct = String(
+      tx?.authorization?.receiver_bank_account_number ||
+        tx?.metadata?.receiver_account_number ||
+        ''
+    ).trim();
+    const txEmail = String(tx?.customer?.email || '').trim().toLowerCase();
+
+    const matchedUser =
+      (txAcct && byAccount.get(txAcct)) ||
+      (txEmail && byEmail.get(txEmail)) ||
+      null;
+
+    if (!matchedUser) continue;
+
+    seenRefsInBatch.add(ref);
+    matchedCandidates.push({
+      user: matchedUser,
+      ref,
+      amountNaira,
+      txAcct,
+    });
+  }
+
+  if (matchedCandidates.length === 0) {
+    return {
+      ok: true,
+      paystackCalls: 1,
+      checkedUsers: users.length,
+      creditedTransactions: 0,
+    };
+  }
+
+  // 1 batched D1 read: check which candidate references are already recorded
+  const candidateRefs = matchedCandidates.map((c) => c.ref);
+  const existingRefs = await getExistingReferences(env.DB, candidateRefs);
+  const newDeposits = matchedCandidates.filter((c) => !existingRefs.has(c.ref));
+
+  if (newDeposits.length === 0) {
+    return {
+      ok: true,
+      paystackCalls: 1,
+      checkedUsers: users.length,
+      creditedTransactions: 0,
+    };
+  }
+
+  const statements = [];
+  let creditedTransactions = 0;
+
+  for (const deposit of newDeposits) {
+    const userKey = String(deposit.user.id);
+    const beforeBal = runningBalances.get(userKey) ?? 0;
+    const afterBal = Number((beforeBal + deposit.amountNaira).toFixed(2));
+    const ledgerId = crypto.randomUUID();
+    const ledgerUserId = deposit.user.uuid || deposit.user.id;
+    const description = deposit.txAcct
+      ? `Auto-synced bank transfer (${deposit.txAcct})`
+      : 'Auto-synced Paystack deposit';
+
+    runningBalances.set(userKey, afterBal);
+    creditedTransactions += 1;
+
+    statements.push(
+      env.DB
+        .prepare(
+          `INSERT INTO wallet_ledger (
+            id, user_id, entry_type, amount, balance_before, balance_after, reference, description
+          ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          ledgerId,
+          ledgerUserId,
+          deposit.amountNaira,
+          beforeBal,
+          afterBal,
+          deposit.ref,
+          description
+        ),
+      env.DB
+        .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .bind(afterBal, deposit.user.id)
+    );
+  }
+
+  // 1 batched D1 write for all new ledger entries and balance updates
+  try {
+    await env.DB.batch(statements);
+  } catch {
+    // Fallback if a concurrent process inserted one of the references first
+    for (const deposit of newDeposits) {
+      const already = await env.DB
+        .prepare('SELECT id FROM wallet_ledger WHERE reference = ? LIMIT 1')
+        .bind(deposit.ref)
+        .first();
+      if (already) continue;
+
+      const freshUser = await env.DB
+        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+        .bind(deposit.user.id)
+        .first();
+      const base = Number(freshUser?.balance) || 0;
+      const next = Number((base + deposit.amountNaira).toFixed(2));
+      const lid = crypto.randomUUID();
+      const uid = deposit.user.uuid || deposit.user.id;
+
+      try {
+        await env.DB.batch([
+          env.DB
+            .prepare(
+              `INSERT INTO wallet_ledger (
+                id, user_id, entry_type, amount, balance_before, balance_after, reference, description
+              ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              lid,
+              uid,
+              deposit.amountNaira,
+              base,
+              next,
+              deposit.ref,
+              'Auto-synced bank transfer deposit'
+            ),
+          env.DB
+            .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .bind(next, deposit.user.id),
+        ]);
+      } catch {}
     }
   }
 
   return {
     ok: true,
+    paystackCalls: 1,
     checkedUsers: users.length,
-    totalCreditedUsers,
+    creditedTransactions,
   };
 }
 
@@ -153,7 +266,6 @@ export default {
   },
 
   async fetch(request, env) {
-    // Optional internal health check; blocks public trigger unless authorized
     const authHeader = request.headers.get('Authorization') || '';
     if (!env?.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
       return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
