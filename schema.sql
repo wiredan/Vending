@@ -59,3 +59,7 @@ CREATE TABLE IF NOT EXISTS wallet_ledger (
   description TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_users_uuid ON users(uuid);
+CREATE INDEX IF NOT EXISTS idx_vending_orders_user_id ON vending_orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_wallet_ledger_user_id ON wallet_ledger(user_id);
