@@ -267,6 +267,322 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
+function normalizePhone(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('234') && digits.length >= 13) {
+    return `0${digits.slice(3, 13)}`;
+  }
+  return digits;
+}
+
+async function generateUniqueVirtualAccountNumber(db, phoneDigits = '') {
+  const cleanPhone = String(phoneDigits || '').replace(/\D+/g, '');
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    let candidate = '';
+    if (attempt === 0 && cleanPhone.length >= 10) {
+      candidate = cleanPhone.slice(-10);
+    } else {
+      const randomBytes = crypto.getRandomValues(new Uint8Array(5));
+      let numStr = '70';
+      for (let i = 0; i < randomBytes.length; i += 1) {
+        numStr += String(randomBytes[i] % 10);
+      }
+      candidate = numStr.slice(0, 10);
+    }
+
+    const exists = await db
+      .prepare('SELECT id FROM users WHERE virtual_account_number = ? LIMIT 1')
+      .bind(candidate)
+      .first();
+    if (!exists) {
+      return candidate;
+    }
+  }
+
+  return String(Date.now()).slice(-10);
+}
+
+async function handleCreateVirtualAccount(request, env) {
+  if (!env?.DB) {
+    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
+  }
+
+  if (request.method !== 'POST') {
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const uid = String(
+    body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
+  ).trim();
+  const email = String(body?.email || '').trim().toLowerCase();
+  const firstName = String(body?.firstName || body?.first_name || '').trim();
+  const lastName = String(body?.lastName || body?.last_name || '').trim();
+  const phone = normalizePhone(String(body?.phone || body?.phoneNumber || '').trim());
+
+  const userRow = uid
+    ? await env.DB
+        .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+        .bind(uid, uid)
+        .first()
+    : email
+      ? await env.DB
+          .prepare('SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1')
+          .bind(email)
+          .first()
+      : phone
+        ? await env.DB
+            .prepare('SELECT * FROM users WHERE phone = ? LIMIT 1')
+            .bind(phone)
+            .first()
+        : null;
+
+  if (!userRow) {
+    return jsonResponse({ success: false, error: 'User account not found.' }, 404);
+  }
+
+  let accountNumber = String(userRow.virtual_account_number || '').trim();
+  let bankName = String(userRow.virtual_bank_name || '').trim() || 'Wiredan-Vault';
+  let accountName =
+    String(userRow.virtual_account_name || '').trim() ||
+    `${firstName} ${lastName}`.trim() ||
+    userRow.full_name ||
+    userRow.phone ||
+    userRow.email ||
+    'Wiredan User';
+
+  if (!accountNumber) {
+    accountNumber = await generateUniqueVirtualAccountNumber(
+      env.DB,
+      phone || userRow.phone || ''
+    );
+    bankName = 'Wiredan-Vault';
+  }
+
+  const combinedName = `${firstName} ${lastName}`.trim();
+  const resolvedPhone = phone || String(userRow.phone || '').trim();
+
+  await env.DB
+    .prepare(
+      `UPDATE users
+       SET first_name = COALESCE(NULLIF(?, ''), first_name),
+           last_name = COALESCE(NULLIF(?, ''), last_name),
+           full_name = CASE WHEN COALESCE(full_name, '') = '' AND ? != '' THEN ? ELSE full_name END,
+           phone = COALESCE(NULLIF(?, ''), phone),
+           kyc_verified = 1,
+           kyc_status = 'verified',
+           virtual_account_number = ?,
+           virtual_bank_name = ?,
+           virtual_account_name = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`
+    )
+    .bind(
+      firstName,
+      lastName,
+      combinedName,
+      combinedName,
+      resolvedPhone,
+      accountNumber,
+      bankName,
+      accountName,
+      userRow.id
+    )
+    .run();
+
+  return jsonResponse({
+    success: true,
+    accountNumber,
+    bankName,
+    accountName,
+    accountHolderName: accountName,
+  });
+}
+
+async function handleWalletBalance(request, env) {
+  if (!env?.DB) {
+    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
+  }
+
+  if (request.method !== 'GET') {
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+  }
+
+  const url = new URL(request.url);
+  const uid = String(
+    url.searchParams.get('userId') ||
+      url.searchParams.get('id') ||
+      request.headers.get('X-User-Id') ||
+      ''
+  ).trim();
+
+  if (!uid) {
+    return jsonResponse({ success: false, error: 'userId is required.' }, 400);
+  }
+
+  const row = await env.DB
+    .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+    .bind(uid, uid)
+    .first();
+
+  if (!row) {
+    return jsonResponse({ success: false, error: 'User wallet not found.' }, 404);
+  }
+
+  const virtualAccount = row.virtual_account_number
+    ? {
+        accountNumber: row.virtual_account_number,
+        bankName: row.virtual_bank_name || 'Wiredan-Vault',
+        accountName: row.virtual_account_name || row.full_name || '',
+        accountHolderName: row.virtual_account_name || row.full_name || '',
+      }
+    : null;
+
+  return jsonResponse({
+    success: true,
+    userId: row.uuid || row.id,
+    balance: Number(row.balance) || 0,
+    virtualAccount,
+  });
+}
+
+async function handleUserMe(request, env) {
+  if (!env?.DB) {
+    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
+  }
+
+  if (request.method !== 'GET') {
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+  }
+
+  const url = new URL(request.url);
+  const idParam = String(
+    url.searchParams.get('id') ||
+      url.searchParams.get('uuid') ||
+      request.headers.get('X-User-Id') ||
+      ''
+  ).trim();
+
+  if (!idParam) {
+    return jsonResponse({ success: false, error: 'User id or uuid is required.' }, 400);
+  }
+
+  const row = await env.DB
+    .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+    .bind(idParam, idParam)
+    .first();
+
+  if (!row) {
+    return jsonResponse({ success: false, error: 'User not found.' }, 404);
+  }
+
+  const publicUser = formatPublicUser(row);
+  return jsonResponse({
+    success: true,
+    ...publicUser,
+    user: publicUser,
+  });
+}
+
+async function handleAuthGoogle(request, env) {
+  if (!env?.DB) {
+    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
+  }
+
+  if (request.method !== 'POST') {
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const credential = String(body?.credential || body?.idToken || '').trim();
+  if (!credential) {
+    return jsonResponse({ success: false, error: 'Google credential token is required.' }, 400);
+  }
+
+  const verifyUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`;
+  const googleRes = await fetch(verifyUrl);
+  if (!googleRes.ok) {
+    return jsonResponse({ success: false, error: 'Invalid Google token.' }, 401);
+  }
+
+  const googlePayload = await googleRes.json().catch(() => null);
+  const email = String(googlePayload?.email || '').trim().toLowerCase();
+  const emailVerified =
+    googlePayload?.email_verified === true || googlePayload?.email_verified === 'true';
+
+  if (!email || !emailVerified) {
+    return jsonResponse({ success: false, error: 'Google email is not verified.' }, 401);
+  }
+
+  if (env?.GOOGLE_CLIENT_ID && googlePayload?.aud && googlePayload.aud !== env.GOOGLE_CLIENT_ID) {
+    return jsonResponse({ success: false, error: 'Google token audience mismatch.' }, 401);
+  }
+
+  const googleSub = String(googlePayload?.sub || '').trim();
+  const fullName = String(googlePayload?.name || '').trim();
+  const firstName = String(googlePayload?.given_name || fullName.split(/\s+/)[0] || '').trim();
+  const lastName = String(
+    googlePayload?.family_name || fullName.split(/\s+/).slice(1).join(' ') || ''
+  ).trim();
+
+  let userRow = await env.DB
+    .prepare('SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1')
+    .bind(email)
+    .first();
+
+  if (userRow) {
+    await env.DB
+      .prepare(
+        `UPDATE users
+         SET google_sub = COALESCE(google_sub, ?),
+             full_name = CASE WHEN COALESCE(full_name, '') = '' THEN ? ELSE full_name END,
+             first_name = CASE WHEN COALESCE(first_name, '') = '' THEN ? ELSE first_name END,
+             last_name = CASE WHEN COALESCE(last_name, '') = '' THEN ? ELSE last_name END,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      )
+      .bind(googleSub, fullName, firstName, lastName, userRow.id)
+      .run();
+
+    userRow = await env.DB
+      .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+      .bind(userRow.id)
+      .first();
+  } else {
+    const userId = crypto.randomUUID();
+    const virtualAcct = await generateUniqueVirtualAccountNumber(env.DB, '');
+    const acctName = fullName || email.split('@')[0] || 'Wiredan User';
+    await env.DB
+      .prepare(
+        `INSERT INTO users (
+          id, uuid, email, google_sub, full_name, first_name, last_name,
+          role, is_admin, kyc_verified, kyc_status, balance, dan_balance, sda_balance,
+          virtual_account_number, virtual_bank_name, virtual_account_name
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'user', 0, 1, 'verified', 0, 0, 0, ?, 'Wiredan-Vault', ?)`
+      )
+      .bind(userId, userId, email, googleSub, fullName, firstName, lastName, virtualAcct, acctName)
+      .run();
+
+    userRow = await env.DB
+      .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+      .bind(userId)
+      .first();
+  }
+
+  const publicUser = formatPublicUser(userRow);
+  const token = await signToken(
+    { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
+    env
+  );
+
+  return jsonResponse({
+    success: true,
+    token,
+    user: publicUser,
+  });
+}
+
 async function handleAuthRegister(request, env) {
   if (!env?.DB) {
     return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
@@ -277,41 +593,77 @@ async function handleAuthRegister(request, env) {
   }
 
   const body = await request.json().catch(() => ({}));
-  const email = String(body?.email || '').trim().toLowerCase();
+  const rawPhone = String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim();
+  const phone = normalizePhone(rawPhone);
+  const pin = String(body?.pin || body?.passcode || '').trim();
+  const rawEmail = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
-  const fullName = String(body?.full_name || body?.fullName || '').trim();
-  const phone = String(body?.phone || '').trim();
+  const fullName = String(body?.full_name || body?.fullName || body?.name || '').trim();
 
-  if (!email || !email.includes('@')) {
-    return jsonResponse({ success: false, error: 'Valid email address is required.' }, 400);
-  }
-  if (password.length < 6) {
-    return jsonResponse({ success: false, error: 'Password must be at least 6 characters.' }, 400);
+  const hasPhonePinFlow = Boolean(phone || pin);
+  if (hasPhonePinFlow) {
+    if (!phone || phone.length < 7) {
+      return jsonResponse({ success: false, error: 'Valid phone number is required.' }, 400);
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      return jsonResponse({ success: false, error: '4-digit PIN is required.' }, 400);
+    }
+  } else {
+    if (!rawEmail || !rawEmail.includes('@')) {
+      return jsonResponse({ success: false, error: 'Valid email address is required.' }, 400);
+    }
+    if (password.length < 6) {
+      return jsonResponse({ success: false, error: 'Password must be at least 6 characters.' }, 400);
+    }
   }
 
-  const existing = await env.DB
-    .prepare('SELECT id, uuid, email, password_hash FROM users WHERE lower(email) = lower(?) LIMIT 1')
-    .bind(email)
-    .first();
+  const resolvedEmail = rawEmail || `${phone}@phone.wiredan.local`;
+
+  const existing = phone
+    ? await env.DB
+        .prepare(
+          'SELECT id, uuid, email, phone, password_hash FROM users WHERE phone = ? OR lower(email) = lower(?) LIMIT 1'
+        )
+        .bind(phone, resolvedEmail)
+        .first()
+    : await env.DB
+        .prepare('SELECT id, uuid, email, password_hash FROM users WHERE lower(email) = lower(?) LIMIT 1')
+        .bind(resolvedEmail)
+        .first();
 
   if (existing) {
-    return jsonResponse({ success: false, error: 'An account with this email already exists.' }, 409);
+    return jsonResponse({ success: false, error: 'An account already exists.' }, 409);
   }
 
   const userId = crypto.randomUUID();
-  const passwordHash = await hashPassword(password);
+  const secretToHash = hasPhonePinFlow ? pin : password;
+  const passwordHash = await hashPassword(secretToHash);
   const nameParts = fullName.split(/\s+/).filter(Boolean);
-  const firstName = nameParts[0] || '';
+  const firstName = nameParts[0] || (phone ? `User ${phone.slice(-4)}` : '');
   const lastName = nameParts.slice(1).join(' ') || '';
+  const virtualAccountNumber = await generateUniqueVirtualAccountNumber(env.DB, phone);
+  const virtualAccountName = fullName || firstName || phone || 'Wiredan User';
 
   await env.DB
     .prepare(
       `INSERT INTO users (
         id, uuid, email, password_hash, full_name, first_name, last_name, phone,
-        role, is_admin, kyc_verified, kyc_status, balance, dan_balance, sda_balance
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 0, 0, 'unverified', 0, 0, 0)`
+        role, is_admin, kyc_verified, kyc_status, balance, dan_balance, sda_balance,
+        virtual_account_number, virtual_bank_name, virtual_account_name
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 0, 1, 'verified', 0, 0, 0, ?, 'Wiredan-Vault', ?)`
     )
-    .bind(userId, userId, email, passwordHash, fullName, firstName, lastName, phone)
+    .bind(
+      userId,
+      userId,
+      resolvedEmail,
+      passwordHash,
+      fullName || virtualAccountName,
+      firstName,
+      lastName,
+      phone,
+      virtualAccountNumber,
+      virtualAccountName
+    )
     .run();
 
   const created = await env.DB
@@ -342,11 +694,46 @@ async function handleAuthLogin(request, env) {
   }
 
   const body = await request.json().catch(() => ({}));
+  const rawPhone = String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim();
+  const phone = normalizePhone(rawPhone);
+  const pin = String(body?.pin || body?.passcode || '').trim();
   const email = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
 
+  if (phone || pin) {
+    if (!phone || !/^\d{4}$/.test(pin)) {
+      return jsonResponse({ success: false, error: 'Phone number and 4-digit PIN are required.' }, 400);
+    }
+
+    const userRow = await env.DB
+      .prepare('SELECT * FROM users WHERE phone = ? LIMIT 1')
+      .bind(phone)
+      .first();
+
+    if (!userRow || !userRow.password_hash) {
+      return jsonResponse({ success: false, error: 'Invalid phone number or PIN.' }, 401);
+    }
+
+    const valid = await verifyPassword(pin, userRow.password_hash);
+    if (!valid) {
+      return jsonResponse({ success: false, error: 'Invalid phone number or PIN.' }, 401);
+    }
+
+    const publicUser = formatPublicUser(userRow);
+    const token = await signToken(
+      { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
+      env
+    );
+
+    return jsonResponse({
+      success: true,
+      token,
+      user: publicUser,
+    });
+  }
+
   if (!email || !password) {
-    return jsonResponse({ success: false, error: 'Email and password are required.' }, 400);
+    return jsonResponse({ success: false, error: 'Phone number and 4-digit PIN are required.' }, 400);
   }
 
   const userRow = await env.DB
@@ -484,6 +871,53 @@ async function handleWalletLedger(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (
+      url.pathname === '/api/wallet/create-virtual-account' ||
+      url.pathname === '/api/virtual-account'
+    ) {
+      try {
+        return await handleCreateVirtualAccount(request, env);
+      } catch (err) {
+        return jsonResponse(
+          { success: false, error: err?.message || 'Failed to generate virtual account.' },
+          500
+        );
+      }
+    }
+
+    if (url.pathname === '/api/wallet/balance' || url.pathname === '/api/wallet') {
+      try {
+        return await handleWalletBalance(request, env);
+      } catch (err) {
+        return jsonResponse(
+          { success: false, error: err?.message || 'Failed to load wallet.' },
+          500
+        );
+      }
+    }
+
+    if (url.pathname === '/api/user/me') {
+      try {
+        return await handleUserMe(request, env);
+      } catch (err) {
+        return jsonResponse(
+          { success: false, error: err?.message || 'Failed to load user profile.' },
+          500
+        );
+      }
+    }
+
+    if (url.pathname === '/api/auth/google') {
+      try {
+        return await handleAuthGoogle(request, env);
+      } catch (err) {
+        return jsonResponse(
+          { success: false, error: err?.message || 'Google OAuth failed.' },
+          500
+        );
+      }
+    }
 
     if (url.pathname === '/api/auth/login') {
       try {
