@@ -1,8 +1,8 @@
-name = "wiredan-wallet-sync-cron"
+name = "vending"
 main = "scheduled-wallet-sync/src/index.js"
 compatibility_date = "2026-11-01"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "wiredan-vending-db"
-database_id = "<your-vending-id>"
+database_id = "PASTE-REAL-D1-DATABASE-UUID-HERE"
