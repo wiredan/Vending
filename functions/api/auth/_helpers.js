@@ -1,5 +1,4 @@
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 function toBase64Url(bytes) {
   let binary = '';
@@ -10,7 +9,10 @@ function toBase64Url(bytes) {
 }
 
 function fromBase64Url(str) {
-  const padded = String(str || '').replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(str.length / 4) * 4, '=');
+  const padded = String(str || '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(str.length / 4) * 4, '=');
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
@@ -97,7 +99,7 @@ export async function signToken(payload, env) {
 export function formatPublicUser(row) {
   if (!row) return null;
   const computedDan = Number(row.dan_balance || 0);
-  const premiumFlag = computedDan >= 2000 ? 1 : Number(row.is_premium || 0);
+  const premiumFlag = computedDan >= 2000 ? 1 : 0;
   const userRole = row.role || (Number(row.is_admin) === 1 ? 'admin' : 'user');
   const adminFlag = Number(row.is_admin ?? (userRole === 'admin' ? 1 : 0));
   const resolvedWallet = row.wallet_address || row.sidra_wallet || row.sidra_wallet_address || '';
@@ -127,6 +129,7 @@ export function formatPublicUser(row) {
           accountNumber: row.virtual_account_number,
           bankName: row.virtual_bank_name || 'Paystack-Titan',
           accountName: row.virtual_account_name || row.full_name || '',
+          accountHolderName: row.virtual_account_name || row.full_name || '',
         }
       : null,
   };
