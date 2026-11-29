@@ -45,7 +45,6 @@ async function getExistingReferences(db, references) {
   const existing = new Set();
   if (!references.length) return existing;
 
-  // SQLite/D1 bound parameter safety chunking
   const chunkSize = 50;
   for (let i = 0; i < references.length; i += chunkSize) {
     const chunk = references.slice(i, i + chunkSize);
@@ -66,7 +65,7 @@ async function getExistingReferences(db, references) {
   return existing;
 }
 
-export async function runScheduledSync(env) {
+export async function runWalletSync(env) {
   if (!env?.DB) {
     throw new Error('Database binding DB is missing.');
   }
@@ -76,7 +75,6 @@ export async function runScheduledSync(env) {
     return { ok: false, reason: 'missing_paystack_secret' };
   }
 
-  // 1 D1 query: fetch users that have a dedicated virtual account
   const usersRes = await env.DB
     .prepare(
       `SELECT id, uuid, email, balance, virtual_account_number
@@ -96,7 +94,6 @@ export async function runScheduledSync(env) {
     };
   }
 
-  // 1 Paystack API request per cron execution
   const txList = await fetchRecentSuccessfulTransactions(secretKey, 50);
   if (txList.length === 0) {
     return {
@@ -112,7 +109,6 @@ export async function runScheduledSync(env) {
     users.map((u) => [String(u.id), Number(u.balance) || 0])
   );
 
-  // Filter transactions down to valid positive amounts that match a virtual-account user
   const matchedCandidates = [];
   const seenRefsInBatch = new Set();
 
@@ -154,7 +150,6 @@ export async function runScheduledSync(env) {
     };
   }
 
-  // 1 batched D1 read: check which candidate references are already recorded
   const candidateRefs = matchedCandidates.map((c) => c.ref);
   const existingRefs = await getExistingReferences(env.DB, candidateRefs);
   const newDeposits = matchedCandidates.filter((c) => !existingRefs.has(c.ref));
@@ -178,8 +173,8 @@ export async function runScheduledSync(env) {
     const ledgerId = crypto.randomUUID();
     const ledgerUserId = deposit.user.uuid || deposit.user.id;
     const description = deposit.txAcct
-      ? `Auto-synced bank transfer (${deposit.txAcct})`
-      : 'Auto-synced Paystack deposit';
+      ? `Synced bank transfer (${deposit.txAcct})`
+      : 'Synced Paystack deposit';
 
     runningBalances.set(userKey, afterBal);
     creditedTransactions += 1;
@@ -206,11 +201,9 @@ export async function runScheduledSync(env) {
     );
   }
 
-  // 1 batched D1 write for all new ledger entries and balance updates
   try {
     await env.DB.batch(statements);
   } catch {
-    // Fallback if a concurrent process inserted one of the references first
     for (const deposit of newDeposits) {
       const already = await env.DB
         .prepare('SELECT id FROM wallet_ledger WHERE reference = ? LIMIT 1')
@@ -242,7 +235,7 @@ export async function runScheduledSync(env) {
               base,
               next,
               deposit.ref,
-              'Auto-synced bank transfer deposit'
+              'Synced bank transfer deposit'
             ),
           env.DB
             .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
@@ -261,10 +254,6 @@ export async function runScheduledSync(env) {
 }
 
 export default {
-  async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runScheduledSync(env));
-  },
-
   async fetch(request, env) {
     const authHeader = request.headers.get('Authorization') || '';
     if (!env?.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
@@ -273,10 +262,21 @@ export default {
         headers: { 'Content-Type': 'application/json' },
       });
     }
-    const summary = await runScheduledSync(env);
-    return new Response(JSON.stringify(summary), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+
+    try {
+      const summary = await runWalletSync(env);
+      return new Response(JSON.stringify(summary), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ ok: false, error: err?.message || 'Wallet sync failed.' }),
+        {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      );
+    }
   },
 };
