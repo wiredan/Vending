@@ -1,9 +1,6 @@
 name = "wiredan-wallet-sync-cron"
-main = "src/index.js"
+main = "scheduled-wallet-sync/src/index.js"
 compatibility_date = "2026-11-01"
-
-[triggers]
-crons = ["*/10 * * * *"]
 
 [[d1_databases]]
 binding = "DB"
