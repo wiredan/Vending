@@ -82,19 +82,6 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
     return memHit.items;
   }
 
-  if (env?.MY_BINDING) {
-    try {
-      const kvRaw = await env.MY_BINDING.get(`vending_pkg_${cacheKey}`);
-      if (kvRaw) {
-        const parsed = JSON.parse(kvRaw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          memoryCatalogCache.set(cacheKey, { items: parsed, ts: Date.now() });
-          return parsed;
-        }
-      }
-    } catch {}
-  }
-
   const slugs = NETWORK_SLUG_MAP[network] || [network];
   const apiKey = String(env?.PEYFLEX_API_KEY || '').trim();
   const authHeaders = apiKey
@@ -133,11 +120,6 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
 
   if (items.length > 0) {
     memoryCatalogCache.set(cacheKey, { items, ts: Date.now() });
-    if (env?.MY_BINDING) {
-      try {
-        await env.MY_BINDING.put(`vending_pkg_${cacheKey}`, JSON.stringify(items), { expirationTtl: 120 });
-      } catch {}
-    }
   }
 
   return items;
