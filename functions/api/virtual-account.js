@@ -86,6 +86,8 @@ export async function onRequestPost(context) {
       accountName = accountName || userRow.full_name || userRow.email;
     }
 
+    const combinedName = `${firstName} ${lastName}`.trim();
+
     await env.DB
       .prepare(
         `UPDATE users
@@ -101,7 +103,7 @@ export async function onRequestPost(context) {
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       )
-      .bind(firstName, lastName, `${firstName} ${lastName}`.trim(), phone, accountNumber, bankName, accountName, userRow.id)
+      .bind(firstName, lastName, combinedName, phone, accountNumber, bankName, accountName, userRow.id)
       .run();
 
     return jsonResponse({
