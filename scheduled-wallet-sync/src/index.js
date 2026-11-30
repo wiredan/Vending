@@ -352,6 +352,28 @@ function normalizePhone(rawPhone) {
   return digits;
 }
 
+function isDeliverableEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) return false;
+  if (email.endsWith('.local')) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function resolvePaystackEmail({ explicitEmail, userEmail, phone, userId }) {
+  if (isDeliverableEmail(explicitEmail)) {
+    return String(explicitEmail).trim().toLowerCase();
+  }
+  if (isDeliverableEmail(userEmail)) {
+    return String(userEmail).trim().toLowerCase();
+  }
+  const cleanPhone = normalizePhone(phone);
+  if (cleanPhone) {
+    return `${cleanPhone}@datapurchase.uk`;
+  }
+  const cleanUid = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  return cleanUid ? `user-${cleanUid}@datapurchase.uk` : '';
+}
+
 function buildVirtualAccountPayload(row) {
   if (!row?.virtual_account_number) return null;
   const accountName =
@@ -536,8 +558,18 @@ async function handleCreateVirtualAccount(request, env) {
     return jsonResponse({ success: false, error: 'User account not found.' }, 404);
   }
 
-  const resolvedEmail = String(userRow.email || email || '').trim().toLowerCase();
   const resolvedPhone = phone || String(userRow.phone || '').trim();
+  const resolvedEmail = resolvePaystackEmail({
+    explicitEmail: email,
+    userEmail: userRow.email,
+    phone: resolvedPhone,
+    userId: userRow.uuid || userRow.id,
+  });
+  const savedEmail = isDeliverableEmail(email)
+    ? email
+    : isDeliverableEmail(userRow.email)
+      ? String(userRow.email).trim().toLowerCase()
+      : resolvedEmail;
   const resolvedFirst = firstName || String(userRow.first_name || '').trim();
   const resolvedLast = lastName || String(userRow.last_name || '').trim();
 
@@ -594,7 +626,8 @@ async function handleCreateVirtualAccount(request, env) {
   await env.DB
     .prepare(
       `UPDATE users
-       SET first_name = COALESCE(NULLIF(?, ''), first_name),
+       SET email = COALESCE(NULLIF(?, ''), email),
+           first_name = COALESCE(NULLIF(?, ''), first_name),
            last_name = COALESCE(NULLIF(?, ''), last_name),
            full_name = CASE WHEN COALESCE(full_name, '') = '' AND ? != '' THEN ? ELSE full_name END,
            phone = COALESCE(NULLIF(?, ''), phone),
@@ -607,6 +640,7 @@ async function handleCreateVirtualAccount(request, env) {
        WHERE id = ?`
     )
     .bind(
+      savedEmail,
       firstName,
       lastName,
       combinedName,
@@ -1072,8 +1106,11 @@ async function handleAuthRegister(request, env) {
   }
 
   const userId = crypto.randomUUID();
-  const resolvedEmail =
-    rawEmail || (phone ? `${phone}@phone.wiredan.local` : `${userId}@user.wiredan.local`);
+  const resolvedEmail = isDeliverableEmail(rawEmail)
+    ? rawEmail
+    : phone
+      ? `${phone}@datapurchase.uk`
+      : `user-${userId}@datapurchase.uk`;
 
   const existing = phone
     ? await env.DB
