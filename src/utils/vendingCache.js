@@ -9,6 +9,15 @@ function makeKey(key, scope) {
   return `wiredan_vending::${normalizeScope(scope)}::${String(key || '').trim()}`;
 }
 
+function getStorage() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      return localStorage;
+    }
+  } catch {}
+  return null;
+}
+
 export const vendingCache = {
   get(key, fallback = null, scope = 'guest') {
     const fullKey = makeKey(key, scope);
@@ -16,7 +25,8 @@ export const vendingCache = {
       return memoryStore.get(fullKey);
     }
     try {
-      const raw = localStorage.getItem(fullKey);
+      const storage = getStorage();
+      const raw = storage ? storage.getItem(fullKey) : null;
       if (raw === null || raw === undefined) return fallback;
       const parsed = JSON.parse(raw);
       memoryStore.set(fullKey, parsed);
@@ -30,7 +40,10 @@ export const vendingCache = {
     const fullKey = makeKey(key, scope);
     memoryStore.set(fullKey, value);
     try {
-      localStorage.setItem(fullKey, JSON.stringify(value));
+      const storage = getStorage();
+      if (storage) {
+        storage.setItem(fullKey, JSON.stringify(value));
+      }
     } catch {}
     return value;
   },
@@ -39,7 +52,34 @@ export const vendingCache = {
     const fullKey = makeKey(key, scope);
     memoryStore.delete(fullKey);
     try {
-      localStorage.removeItem(fullKey);
+      const storage = getStorage();
+      if (storage) {
+        storage.removeItem(fullKey);
+      }
+    } catch {}
+  },
+
+  clearScope(scope = 'guest') {
+    const prefix = `wiredan_vending::${normalizeScope(scope)}::`;
+    for (const k of Array.from(memoryStore.keys())) {
+      if (k.startsWith(prefix)) {
+        memoryStore.delete(k);
+      }
+    }
+    try {
+      const storage = getStorage();
+      if (storage) {
+        const keysToRemove = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const k = storage.key(i);
+          if (k && k.startsWith(prefix)) {
+            keysToRemove.push(k);
+          }
+        }
+        for (const k of keysToRemove) {
+          storage.removeItem(k);
+        }
+      }
     } catch {}
   }
 };
