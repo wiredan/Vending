@@ -1,4 +1,5 @@
 import { jsonResponse } from '../auth/_helpers.js';
+import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_MARGIN_RATE } from './utils/meledataCatalog.js';
 
 function maskGateway(val) {
   return String(val || '')
@@ -47,11 +48,12 @@ export async function onRequestPost(context) {
     const rawType = String(body?.type || 'data').trim().toLowerCase();
     const isVoucher = Boolean(body?.isVoucher) || rawType === 'voucher';
     const orderType = isVoucher ? 'voucher' : rawType === 'airtime' ? 'airtime' : 'data';
-    const network = String(body?.network || 'mtn').trim().toLowerCase();
-    const networkSlug = String(body?.networkSlug || network).trim();
+    const netInfo = resolveMeleNetwork(body?.network || body?.networkSlug || 'mtn');
+    const network = netInfo.key;
+    const networkSlug = netInfo.code;
     const dataType = String(body?.dataType || (orderType === 'airtime' || isVoucher ? 'airtime' : 'data')).trim().toLowerCase();
     const productCode = String(body?.productCode || '').trim();
-    const planName = maskGateway(
+    let planName = maskGateway(
       String(
         body?.planName ||
           (orderType === 'airtime' ? `${network.toUpperCase()} Airtime` : productCode || `${network.toUpperCase()} Bundle`)
@@ -60,7 +62,27 @@ export async function onRequestPost(context) {
     const phone = String(body?.phone || '').trim();
     const quantity = isVoucher ? Math.max(1, Math.min(50, Math.floor(Number(body?.quantity || 1) || 1))) : 1;
 
-    const unitAmount = toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
+    let unitAmount = toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
+    let resolvedPlanId = Number(productCode);
+
+    if (orderType === 'data' && productCode) {
+      try {
+        const catalog = await getCatalogPackages(network, dataType, env);
+        const matchedPkg = Array.isArray(catalog)
+          ? catalog.find((p) => p.productCode === productCode || p.id === productCode || p.name === productCode)
+          : null;
+        if (matchedPkg) {
+          if (matchedPkg.name) planName = maskGateway(matchedPkg.name);
+          if (Number(matchedPkg.planId) > 0) resolvedPlanId = Number(matchedPkg.planId);
+          if (Number(matchedPkg.retailPrice) > 0) {
+            unitAmount = toMoneyNumber(matchedPkg.retailPrice);
+          } else if (Number(matchedPkg.basePrice) > 0) {
+            unitAmount = toMoneyNumber(Number(matchedPkg.basePrice) * (1 + DATA_MARGIN_RATE));
+          }
+        }
+      } catch {}
+    }
+
     if (!uid) {
       return jsonResponse({ success: false, error: 'Authenticated userId is required.' }, 400);
     }
@@ -89,48 +111,65 @@ export async function onRequestPost(context) {
       );
     }
 
-    const marginPercent = orderType === 'data' ? 10 : 0; // Airtime & E-PIN vouchers stay at 0% margin
-    let gatewayRef = `GW-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+    const marginPercent = orderType === 'data' ? Math.round(DATA_MARGIN_RATE * 100) : 0; // Airtime & E-PIN vouchers stay at 0% margin
+    const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+    let gatewayRef = requestRef;
     let fulfilled = false;
 
-    if (env?.PEYFLEX_API_KEY) {
+    const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
+    if (meleApiKey) {
       try {
         const endpoint =
           orderType === 'data'
-            ? 'https://client.peyflex.com.ng/api/data/topup/'
-            : 'https://client.peyflex.com.ng/api/airtime/topup/';
+            ? `${MELEDATA_BASE_URL}/data`
+            : `${MELEDATA_BASE_URL}/topup`;
         const payload =
           orderType === 'data'
             ? {
-                network: networkSlug,
-                mobile_number: phone,
-                plan: productCode,
+                network: netInfo.code,
+                phone,
+                plan: Number.isFinite(resolvedPlanId) && resolvedPlanId > 0 ? resolvedPlanId : productCode,
+                'request-id': requestRef,
               }
             : {
-                network: networkSlug,
-                mobile_number: phone || userRow.phone || '08030000000',
+                network: netInfo.code,
+                phone: phone || userRow.phone || '08030000000',
                 amount: totalCharge,
+                reference: requestRef,
               };
 
         const gwRes = await fetch(endpoint, {
           method: 'POST',
           headers: {
-            Authorization: `Token ${env.PEYFLEX_API_KEY}`,
+            Authorization: `Token ${meleApiKey}`,
+            'X-API-Key': meleApiKey,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(payload),
         });
         const gwJson = await gwRes.json().catch(() => null);
-        if (gwRes.ok && gwJson && !gwJson.error) {
+        const isExplicitFailure =
+          !gwRes.ok ||
+          !gwJson ||
+          gwJson.error ||
+          gwJson.status === false ||
+          /fail|error|invalid|insufficient/i.test(String(gwJson.status || ''));
+
+        if (!isExplicitFailure) {
           fulfilled = true;
-          if (gwJson.reference || gwJson.id) {
-            gatewayRef = String(gwJson.reference || gwJson.id);
+          const refFromResp =
+            gwJson?.data?.reference ||
+            gwJson?.reference ||
+            gwJson?.id ||
+            gwJson?.data?.id;
+          if (refFromResp) {
+            gatewayRef = String(refFromResp);
           }
         }
       } catch {}
     }
 
-    if (!fulfilled && !env?.PEYFLEX_API_KEY) {
+    if (!fulfilled && !meleApiKey) {
       fulfilled = true;
     }
 
