@@ -6,14 +6,9 @@ export default function VendingModalKYC({
     onClose,
     isWhite,
     textSub,
-    tabContainerBg,
-    idType,
-    setIdType,
     handleGenerateVirtualAccount
 }) {
     if (!showModal) return null;
-
-    const selectedMode = idType === 'instant' || idType === 'nin' ? 'instant' : 'standard';
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
@@ -27,31 +22,9 @@ export default function VendingModalKYC({
                     </button>
                 </div>
                 <p className={`text-xs ${textSub}`}>
-                    Generate your Naira funding account number automatically—no BVN, NIN, phone, or name required.
+                    Request your Paystack-Titan Naira funding account number automatically.
                 </p>
                 <form onSubmit={handleGenerateVirtualAccount} className="space-y-3">
-                    {setIdType && (
-                        <div className={`grid grid-cols-2 gap-2 p-1 ${tabContainerBg} rounded-xl border`}>
-                            <button
-                                type="button"
-                                onClick={() => setIdType('standard')}
-                                className={`py-1.5 text-[11px] font-black uppercase rounded-lg cursor-pointer ${
-                                    selectedMode === 'standard' ? 'bg-amber-500 text-slate-950' : textSub
-                                }`}
-                            >
-                                Standard
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setIdType('instant')}
-                                className={`py-1.5 text-[11px] font-black uppercase rounded-lg cursor-pointer ${
-                                    selectedMode === 'instant' ? 'bg-amber-500 text-slate-950' : textSub
-                                }`}
-                            >
-                                Instant Vault
-                            </button>
-                        </div>
-                    )}
                     <button
                         type="submit"
                         className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase rounded-xl cursor-pointer"
