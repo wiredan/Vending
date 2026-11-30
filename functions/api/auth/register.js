@@ -4,6 +4,15 @@ import {
   formatPublicUser,
 } from '../../functions/api/auth/_helpers.js';
 
+function normalizePhone(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('234') && digits.length >= 13) {
+    return `0${digits.slice(3, 13)}`;
+  }
+  return digits;
+}
+
 async function fetchRecentSuccessfulTransactions(secretKey, perPage = 100) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
@@ -358,42 +367,71 @@ async function handleAuthRegister(request, env) {
   }
 
   const body = await request.json().catch(() => ({}));
-  const email = String(body?.email || '').trim().toLowerCase();
+  const rawPhone = String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim();
+  const phone = normalizePhone(rawPhone);
+  const pin = String(body?.pin || body?.passcode || '').trim();
+  const rawEmail = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
-  const fullName = String(body?.full_name || body?.fullName || '').trim();
-  const phone = String(body?.phone || '').trim();
+  const fullName = String(body?.full_name || body?.fullName || body?.name || '').trim();
 
-  if (!email || !email.includes('@')) {
-    return jsonResponse({ success: false, error: 'Valid email address is required.' }, 400);
-  }
-  if (password.length < 6) {
-    return jsonResponse({ success: false, error: 'Password must be at least 6 characters.' }, 400);
-  }
+  const usePhoneSignUp = Boolean(phone) && !rawEmail;
 
-  const existing = await env.DB
-    .prepare('SELECT id, uuid, email, password_hash FROM users WHERE lower(email) = lower(?) LIMIT 1')
-    .bind(email)
-    .first();
-
-  if (existing) {
-    return jsonResponse({ success: false, error: 'An account with this email already exists.' }, 409);
+  if (usePhoneSignUp) {
+    if (phone.length < 7) {
+      return jsonResponse({ success: false, error: 'Valid phone number is required.' }, 400);
+    }
+    const candidatePin = /^\d{4}$/.test(pin) ? pin : /^\d{4}$/.test(password) ? password : '';
+    if (!/^\d{4}$/.test(candidatePin)) {
+      return jsonResponse({ success: false, error: 'Exactly 4-digit PIN is required.' }, 400);
+    }
+  } else {
+    if (!rawEmail || !rawEmail.includes('@')) {
+      return jsonResponse({ success: false, error: 'Valid email address is required.' }, 400);
+    }
+    if (password.length < 8) {
+      return jsonResponse({ success: false, error: 'Password must be at least 8 characters.' }, 400);
+    }
   }
 
   const userId = crypto.randomUUID();
-  const passwordHash = await hashPassword(password);
-  const nameParts = fullName.split(/\s+/).filter(Boolean);
-  const firstName = nameParts[0] || '';
-  const lastName = nameParts.slice(1).join(' ') || '';
+  const resolvedEmail =
+    rawEmail || (phone ? `${phone}@phone.wiredan.local` : `${userId}@user.wiredan.local`);
 
+  const existing = phone
+    ? await env.DB
+        .prepare(
+          'SELECT id, uuid, email, phone, password_hash FROM users WHERE phone = ? OR lower(email) = lower(?) LIMIT 1'
+        )
+        .bind(phone, resolvedEmail)
+        .first()
+    : await env.DB
+        .prepare('SELECT id, uuid, email, password_hash FROM users WHERE lower(email) = lower(?) LIMIT 1')
+        .bind(resolvedEmail)
+        .first();
+
+  if (existing) {
+    return jsonResponse({ success: false, error: 'An account already exists.' }, 409);
+  }
+
+  const secretToHash = usePhoneSignUp
+    ? (/^\d{4}$/.test(pin) ? pin : password)
+    : password;
+  const passwordHash = await hashPassword(secretToHash);
+  const nameParts = fullName.split(/\s+/).filter(Boolean);
   const defaultLabel = phone
     ? `User ${phone.slice(-4)}`
-    : email.split('@')[0] || `User ${userId.slice(0, 6)}`;
+    : rawEmail
+      ? rawEmail.split('@')[0]
+      : `User ${userId.slice(0, 6)}`;
+  const firstName = nameParts[0] || defaultLabel;
+  const lastName = nameParts.slice(1).join(' ') || '';
+
   let virtualBankName = 'Paystack-Titan';
   let virtualAccountName = fullName || defaultLabel;
 
   const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
-    email,
-    firstName: firstName || defaultLabel,
+    email: resolvedEmail,
+    firstName,
     lastName,
     phone,
   });
@@ -417,7 +455,7 @@ async function handleAuthRegister(request, env) {
     .bind(
       userId,
       userId,
-      email,
+      resolvedEmail,
       passwordHash,
       fullName || virtualAccountName,
       firstName,
