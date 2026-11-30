@@ -7,6 +7,12 @@ function maskGateway(val) {
     .trim();
 }
 
+function toMoneyNumber(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Number(num.toFixed(2));
+}
+
 function buildVoucherSlip(network, amount, index, baseRef) {
   const netUpper = String(network || 'MTN').toUpperCase();
   const pinDigits = Array.from({ length: 16 }, () => Math.floor(Math.random() * 10)).join('');
@@ -19,7 +25,7 @@ function buildVoucherSlip(network, amount, index, baseRef) {
   };
   return {
     network: netUpper,
-    amount: `₦${Number(amount).toLocaleString()}`,
+    amount: `₦${toMoneyNumber(amount).toLocaleString()}`,
     pin: pinDigits,
     dialCode: dialMap[netUpper] || `*311*${pinDigits}#`,
     serial,
@@ -52,9 +58,9 @@ export async function onRequestPost(context) {
       ).trim()
     );
     const phone = String(body?.phone || '').trim();
-    const quantity = isVoucher ? Math.max(1, Math.min(50, Number(body?.quantity || 1))) : 1;
+    const quantity = isVoucher ? Math.max(1, Math.min(50, Math.floor(Number(body?.quantity || 1) || 1))) : 1;
 
-    const unitAmount = Number(body?.retailPrice ?? body?.amount ?? 0);
+    const unitAmount = toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
     if (!uid) {
       return jsonResponse({ success: false, error: 'Authenticated userId is required.' }, 400);
     }
@@ -74,8 +80,8 @@ export async function onRequestPost(context) {
       return jsonResponse({ success: false, error: 'User account not found.' }, 404);
     }
 
-    const totalCharge = orderType === 'data' ? unitAmount : unitAmount * quantity;
-    const currentBalance = Number(userRow.balance) || 0;
+    const totalCharge = toMoneyNumber(orderType === 'data' ? unitAmount : unitAmount * quantity);
+    const currentBalance = toMoneyNumber(userRow.balance);
     if (currentBalance < totalCharge) {
       return jsonResponse(
         { success: false, error: `Insufficient wallet balance (₦${currentBalance.toLocaleString()} available).` },
@@ -135,7 +141,7 @@ export async function onRequestPost(context) {
       );
     }
 
-    const newBalance = Number((currentBalance - totalCharge).toFixed(2));
+    const newBalance = toMoneyNumber(currentBalance - totalCharge);
     const orderId = crypto.randomUUID();
     const ledgerId = crypto.randomUUID();
     const ledgerUserId = userRow.uuid || userRow.id;
@@ -143,10 +149,15 @@ export async function onRequestPost(context) {
       ? Array.from({ length: quantity }, (_, idx) => buildVoucherSlip(network, unitAmount, idx, gatewayRef))
       : [];
 
-    await env.DB.batch([
+    const batchResults = await env.DB.batch([
       env.DB
-        .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-        .bind(newBalance, userRow.id),
+        .prepare(
+          `UPDATE users
+           SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) - ?, 2),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND CAST(COALESCE(balance, 0) AS REAL) >= ?`
+        )
+        .bind(totalCharge, userRow.id, totalCharge),
       env.DB
         .prepare(
           `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
@@ -191,12 +202,34 @@ export async function onRequestPost(context) {
         ),
     ]);
 
+    const debitChanges = Number(batchResults?.[0]?.meta?.changes ?? 0);
+    if (debitChanges === 0) {
+      const latestUser = await env.DB
+        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+        .bind(userRow.id)
+        .first();
+      const latestBal = toMoneyNumber(latestUser?.balance);
+      return jsonResponse(
+        { success: false, error: `Insufficient wallet balance (₦${latestBal.toLocaleString()} available).` },
+        400
+      );
+    }
+
+    const refreshedUser = await env.DB
+      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+      .bind(userRow.id)
+      .first();
+    const exactBalance = refreshedUser ? toMoneyNumber(refreshedUser.balance) : newBalance;
+
     return jsonResponse({
       success: true,
       message: isVoucher
         ? `Successfully generated ${quantity} Airtime E-PIN Voucher Slip(s) via Gateway.`
         : `${planName} delivered successfully via Gateway.`,
-      newBalance,
+      newBalance: exactBalance,
+      balance: exactBalance,
+      current_balance: exactBalance,
+      amountDebited: totalCharge,
       reference: gatewayRef,
       ...(vouchers.length > 0 ? { vouchers, voucher: vouchers[0] } : {}),
     });
