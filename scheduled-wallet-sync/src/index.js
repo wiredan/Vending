@@ -369,33 +369,6 @@ function buildVirtualAccountPayload(row) {
   };
 }
 
-async function generateUniqueVirtualAccountNumber(db, phoneDigits = '') {
-  const cleanPhone = String(phoneDigits || '').replace(/\D+/g, '');
-  for (let attempt = 0; attempt < 15; attempt += 1) {
-    let candidate = '';
-    if (attempt === 0 && cleanPhone.length >= 10) {
-      candidate = cleanPhone.slice(-10);
-    } else {
-      const randomBytes = crypto.getRandomValues(new Uint8Array(5));
-      let numStr = '70';
-      for (let i = 0; i < randomBytes.length; i += 1) {
-        numStr += String(randomBytes[i] % 10);
-      }
-      candidate = numStr.slice(0, 10);
-    }
-
-    const exists = await db
-      .prepare('SELECT id FROM users WHERE virtual_account_number = ? LIMIT 1')
-      .bind(candidate)
-      .first();
-    if (!exists) {
-      return candidate;
-    }
-  }
-
-  return String(Date.now()).slice(-10);
-}
-
 async function provisionPaystackTitanAccount(secretKey, { email, firstName, lastName, phone }) {
   const cleanKey = String(secretKey || '').trim();
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -492,8 +465,10 @@ async function handleCreateVirtualAccount(request, env) {
   const resolvedFirst = firstName || String(userRow.first_name || '').trim();
   const resolvedLast = lastName || String(userRow.last_name || '').trim();
 
-  let accountNumber = String(userRow.virtual_account_number || '').trim();
-  let bankName = 'Paystack-Titan';
+  let accountNumber = String(userRow.virtual_account_number || '').trim() || null;
+  let bankName = accountNumber
+    ? String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan'
+    : null;
   let accountName =
     String(userRow.virtual_account_name || '').trim() ||
     `${resolvedFirst} ${resolvedLast}`.trim() ||
@@ -516,11 +491,9 @@ async function handleCreateVirtualAccount(request, env) {
       if (titanAcct.accountName) {
         accountName = titanAcct.accountName;
       }
-    } else if (!accountNumber) {
-      accountNumber = await generateUniqueVirtualAccountNumber(
-        env.DB,
-        resolvedPhone
-      );
+    } else if (String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
+      accountNumber = null;
+      bankName = null;
     }
   }
 
@@ -533,8 +506,8 @@ async function handleCreateVirtualAccount(request, env) {
            last_name = COALESCE(NULLIF(?, ''), last_name),
            full_name = CASE WHEN COALESCE(full_name, '') = '' AND ? != '' THEN ? ELSE full_name END,
            phone = COALESCE(NULLIF(?, ''), phone),
-           kyc_verified = 1,
-           kyc_status = 'verified',
+           kyc_verified = CASE WHEN ? IS NOT NULL AND ? != '' THEN 1 ELSE 0 END,
+           kyc_status = CASE WHEN ? IS NOT NULL AND ? != '' THEN 'verified' ELSE 'unverified' END,
            virtual_account_number = ?,
            virtual_bank_name = ?,
            virtual_account_name = ?,
@@ -548,11 +521,27 @@ async function handleCreateVirtualAccount(request, env) {
       combinedName,
       resolvedPhone,
       accountNumber,
+      accountNumber,
+      accountNumber,
+      accountNumber,
+      accountNumber,
       bankName,
       accountName,
       userRow.id
     )
     .run();
+
+  if (!accountNumber) {
+    return jsonResponse({
+      success: false,
+      pending: true,
+      accountNumber: null,
+      bankName: null,
+      accountName,
+      accountHolderName: accountName,
+      error: 'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.',
+    });
+  }
 
   return jsonResponse({
     success: true,
@@ -823,9 +812,11 @@ async function handleAuthGoogle(request, env) {
     .first();
 
   if (userRow) {
-    const existingAcct = String(userRow.virtual_account_number || '').trim();
+    const existingAcct = String(userRow.virtual_account_number || '').trim() || null;
     let ensuredAcct = existingAcct;
-    let ensuredBank = String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan';
+    let ensuredBank = ensuredAcct
+      ? String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan'
+      : null;
     let ensuredAcctName =
       String(userRow.virtual_account_name || '').trim() ||
       userRow.full_name ||
@@ -844,9 +835,9 @@ async function handleAuthGoogle(request, env) {
         ensuredAcct = titanAcct.accountNumber;
         ensuredBank = titanAcct.bankName || 'Paystack-Titan';
         if (titanAcct.accountName) ensuredAcctName = titanAcct.accountName;
-      } else if (!ensuredAcct) {
-        ensuredAcct = await generateUniqueVirtualAccountNumber(env.DB, userRow.phone || '');
-        ensuredBank = 'Paystack-Titan';
+      } else if (ensuredBank === 'Wiredan-Vault') {
+        ensuredAcct = null;
+        ensuredBank = null;
       }
     }
 
@@ -857,8 +848,8 @@ async function handleAuthGoogle(request, env) {
              full_name = CASE WHEN COALESCE(full_name, '') = '' THEN ? ELSE full_name END,
              first_name = CASE WHEN COALESCE(first_name, '') = '' THEN ? ELSE first_name END,
              last_name = CASE WHEN COALESCE(last_name, '') = '' THEN ? ELSE last_name END,
-             kyc_verified = 1,
-             kyc_status = 'verified',
+             kyc_verified = CASE WHEN ? IS NOT NULL AND ? != '' THEN 1 ELSE 0 END,
+             kyc_status = CASE WHEN ? IS NOT NULL AND ? != '' THEN 'verified' ELSE 'unverified' END,
              virtual_account_number = ?,
              virtual_bank_name = ?,
              virtual_account_name = ?,
@@ -870,6 +861,10 @@ async function handleAuthGoogle(request, env) {
         fullName,
         firstName,
         lastName,
+        ensuredAcct,
+        ensuredAcct,
+        ensuredAcct,
+        ensuredAcct,
         ensuredAcct,
         ensuredBank,
         ensuredAcctName,
@@ -884,16 +879,14 @@ async function handleAuthGoogle(request, env) {
   } else {
     const userId = crypto.randomUUID();
     let acctName = fullName || email.split('@')[0] || 'Wiredan User';
-    let bankName = 'Paystack-Titan';
     const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
       email,
       firstName,
       lastName,
       phone: '',
     });
-    const virtualAcct =
-      titanAcct?.accountNumber || (await generateUniqueVirtualAccountNumber(env.DB, ''));
-    if (titanAcct?.bankName) bankName = titanAcct.bankName;
+    const virtualAcct = titanAcct?.accountNumber || null;
+    const bankName = virtualAcct ? (titanAcct?.bankName || 'Paystack-Titan') : null;
     if (titanAcct?.accountName) acctName = titanAcct.accountName;
 
     await env.DB
@@ -902,9 +895,22 @@ async function handleAuthGoogle(request, env) {
           id, uuid, email, google_sub, full_name, first_name, last_name,
           role, is_admin, kyc_verified, kyc_status, balance, dan_balance, sda_balance,
           virtual_account_number, virtual_bank_name, virtual_account_name
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'user', 0, 1, 'verified', 0, 0, 0, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'user', 0, ?, ?, 0, 0, 0, ?, ?, ?)`
       )
-      .bind(userId, userId, email, googleSub, fullName, firstName, lastName, virtualAcct, bankName, acctName)
+      .bind(
+        userId,
+        userId,
+        email,
+        googleSub,
+        fullName,
+        firstName,
+        lastName,
+        virtualAcct ? 1 : 0,
+        virtualAcct ? 'verified' : 'unverified',
+        virtualAcct,
+        bankName,
+        acctName
+      )
       .run();
 
     userRow = await env.DB
@@ -997,7 +1003,6 @@ async function handleAuthRegister(request, env) {
   const firstName = nameParts[0] || defaultLabel;
   const lastName = nameParts.slice(1).join(' ') || '';
 
-  let virtualBankName = 'Paystack-Titan';
   let virtualAccountName = fullName || defaultLabel;
   const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
     email: resolvedEmail,
@@ -1005,11 +1010,10 @@ async function handleAuthRegister(request, env) {
     lastName,
     phone,
   });
-  const virtualAccountNumber =
-    titanAcct?.accountNumber || (await generateUniqueVirtualAccountNumber(env.DB, phone));
-  if (titanAcct?.bankName) {
-    virtualBankName = titanAcct.bankName;
-  }
+  const virtualAccountNumber = titanAcct?.accountNumber || null;
+  const virtualBankName = virtualAccountNumber
+    ? (titanAcct?.bankName || 'Paystack-Titan')
+    : null;
   if (titanAcct?.accountName) {
     virtualAccountName = titanAcct.accountName;
   }
@@ -1020,7 +1024,7 @@ async function handleAuthRegister(request, env) {
         id, uuid, email, password_hash, full_name, first_name, last_name, phone,
         role, is_admin, kyc_verified, kyc_status, balance, dan_balance, sda_balance,
         virtual_account_number, virtual_bank_name, virtual_account_name
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 0, 1, 'verified', 0, 0, 0, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 0, ?, ?, 0, 0, 0, ?, ?, ?)`
     )
     .bind(
       userId,
@@ -1031,6 +1035,8 @@ async function handleAuthRegister(request, env) {
       firstName,
       lastName,
       phone,
+      virtualAccountNumber ? 1 : 0,
+      virtualAccountNumber ? 'verified' : 'unverified',
       virtualAccountNumber,
       virtualBankName,
       virtualAccountName
@@ -1043,12 +1049,7 @@ async function handleAuthRegister(request, env) {
     .first();
 
   const publicUser = formatPublicUser(created);
-  const virtualAccount = buildVirtualAccountPayload(created) || {
-    accountNumber: virtualAccountNumber,
-    bankName: virtualBankName,
-    accountName: virtualAccountName,
-    accountHolderName: virtualAccountName,
-  };
+  const virtualAccount = buildVirtualAccountPayload(created);
   const token = await signToken(
     { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
     env
