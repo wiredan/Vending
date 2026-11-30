@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiSmartphone, FiSun, FiMoon, FiZap, FiLayers, FiArrowLeft, FiAward, FiLogOut } from 'react-icons/fi';
+import { FiSmartphone, FiSun, FiMoon, FiZap, FiLayers, FiArrowLeft, FiAward, FiLogOut, FiShield } from 'react-icons/fi';
 import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
@@ -467,23 +467,23 @@ export default function UserVendingHub() {
     const isW = theme === 'white';
     const ui = useMemo(() => ({
         bg: isW
-            ? 'bg-gradient-to-br from-slate-50 via-white to-amber-50/50 text-slate-900 ring-1 ring-slate-200/90 shadow-xl shadow-slate-200/40'
-            : 'bg-gradient-to-br from-slate-950 via-slate-900 to-amber-950/30 text-white ring-1 ring-slate-800/90 shadow-2xl shadow-black/60',
-        border: isW ? 'border-slate-200/90' : 'border-slate-800/90',
+            ? 'bg-gradient-to-b from-slate-50 via-white to-amber-50/40 text-slate-900 ring-1 ring-slate-200/80 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.08)]'
+            : 'bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white ring-1 ring-slate-800/90 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.75)]',
+        border: isW ? 'border-slate-200/80' : 'border-slate-800/80',
         card: isW
-            ? 'bg-white/95 backdrop-blur-md border-slate-200/90 shadow-lg shadow-slate-200/50'
-            : 'bg-slate-900/90 backdrop-blur-md border-slate-800/90 shadow-2xl shadow-black/50',
-        inner: isW ? 'bg-slate-100/90 border-slate-200/80' : 'bg-slate-950/85 border-slate-800/80',
+            ? 'bg-white/95 backdrop-blur-xl border-slate-200/80 shadow-[0_8px_30px_-10px_rgba(15,23,42,0.06)]'
+            : 'bg-slate-900/90 backdrop-blur-xl border-slate-800/80 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.6)]',
+        inner: isW ? 'bg-slate-50/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/80',
         sub: isW ? 'text-slate-600' : 'text-slate-400',
         input: isW
             ? 'bg-white border-slate-300 text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
             : 'bg-slate-950 border-slate-800 text-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20',
-        tab: isW ? 'bg-slate-200/80 border-slate-300/90' : 'bg-slate-950/90 border-slate-800'
+        tab: isW ? 'bg-slate-100/90 border-slate-200/90' : 'bg-slate-950/90 border-slate-800'
     }), [isW]);
 
     if (isBooting) {
         return (
-            <div className={`max-w-4xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center ${ui.bg} rounded-3xl border ${ui.border}`}>
+            <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center ${ui.bg} rounded-3xl border ${ui.border}`}>
                 <div className="text-center space-y-3">
                     <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
                     <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Secure Vending Node...</p>
@@ -495,45 +495,52 @@ export default function UserVendingHub() {
     const isOk = vendingStatus.startsWith('✅');
 
     return (
-        <div className={`max-w-4xl mx-auto p-3.5 sm:p-6 font-sans transition-colors duration-200 rounded-3xl ${ui.bg}`}>
-            <div className={`mb-5 pb-4 border-b ${ui.border} flex items-center justify-between gap-4`}>
-                <div className="flex items-center gap-3 min-w-0">
+        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-7 font-sans transition-colors duration-200 rounded-3xl ${ui.bg}`}>
+            <header className={`mb-6 pb-5 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                     <button
                         type="button"
                         onClick={() => navigate(-1)}
                         className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
                             isW
-                                ? 'bg-white border-slate-300 text-slate-700 shadow-xs hover:bg-slate-50'
-                                : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                                ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50'
+                                : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
                         }`}
                     >
-                        <FiArrowLeft size={16} />
+                        <FiArrowLeft size={15} />
                         <span className="hidden sm:inline">Back</span>
                     </button>
                     <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-2.5 flex-wrap">
                             <h1 className="text-lg sm:text-xl font-black tracking-tight text-amber-500 flex items-center gap-2">
-                                <FiSmartphone className="shrink-0" /> Universal Vending &amp; Voucher Hub
+                                <span className={`p-1.5 rounded-lg border ${
+                                    isW ? 'bg-amber-50 border-amber-200/80 text-amber-600' : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+                                }`}>
+                                    <FiSmartphone size={16} />
+                                </span>
+                                Universal Vending &amp; Voucher Hub
                             </h1>
-                            <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                            <span className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
                                 isW
-                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                    : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                    ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80'
+                                    : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
                             }`}>
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                                 Instant Fulfillment
                             </span>
                         </div>
-                        <p className={`text-[11px] mt-0.5 truncate sm:whitespace-normal ${ui.sub}`}>
-                            Instant multi-network airtime, SME/Gifting data, and secure airtime E-PIN voucher fulfillment.
+                        <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
+                            Multi-network airtime, SME/Gifting data bundles, and instant E-PIN voucher fulfillment.
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+
+                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                     {isAdminUser && (
                         <button
                             type="button"
                             onClick={() => navigate('/vending-team')}
-                            className="px-3 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                            className="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-xs transition-all cursor-pointer"
                         >
                             Team
                         </button>
@@ -543,12 +550,12 @@ export default function UserVendingHub() {
                         onClick={() => setTheme(isW ? 'dark' : 'white')}
                         className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
                             isW
-                                ? 'bg-white border-slate-300 text-slate-700 shadow-xs hover:bg-slate-50'
-                                : 'bg-slate-900 border-slate-700 text-amber-400 hover:bg-slate-800'
+                                ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50'
+                                : 'bg-slate-900/90 border-slate-800 text-amber-400 hover:bg-slate-800'
                         }`}
                     >
                         {isW ? <FiMoon size={14} /> : <FiSun size={14} />}
-                        <span className="hidden sm:inline">{isW ? 'Dark Theme' : 'White Theme'}</span>
+                        <span className="hidden sm:inline">{isW ? 'Dark' : 'Light'}</span>
                     </button>
                     <button
                         type="button"
@@ -556,115 +563,124 @@ export default function UserVendingHub() {
                             logout();
                             navigate('/login');
                         }}
-                        className={`p-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                             isW
-                                ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                                : 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                                ? 'bg-white border-slate-200/90 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/40'
+                                : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-950/20'
                         }`}
                         title="Sign Out"
                     >
                         <FiLogOut size={14} />
                     </button>
                 </div>
-            </div>
+            </header>
 
-            <div className={`mb-4 p-2 rounded-2xl border flex gap-2 overflow-x-auto no-scrollbar ${
-                isW ? 'bg-slate-100/80 border-slate-200/90' : 'bg-slate-950/70 border-slate-800/90'
-            }`}>
-                {NETWORKS.map((n) => {
-                    const isSelected = selectedNetwork === n.id;
-                    return (
-                        <button
-                            key={n.id}
-                            type="button"
-                            onClick={() => setSelectedNetwork(n.id)}
-                            className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer flex items-center gap-2 border transition-all whitespace-nowrap shrink-0 ${
-                                isSelected
-                                    ? `${n.color} ${n.border} shadow-md ring-2 ring-amber-500/20`
-                                    : (isW
-                                        ? 'bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50'
-                                        : 'bg-slate-900/90 text-slate-300 border-slate-800 hover:border-slate-700 hover:bg-slate-800/80')
-                            }`}
-                        >
-                            <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-current' : 'bg-amber-400/80'}`} />
-                            {n.name}
-                        </button>
-                    );
-                })}
-            </div>
-
-            {activeTab === 'data' && currentNet.types && (
-                <div className={`mb-5 flex items-center gap-3 overflow-x-auto py-2.5 px-3.5 rounded-2xl border shadow-xs ${
-                    isW ? 'bg-white/90 border-slate-200/90' : 'bg-slate-900/75 border-slate-800/90'
+            <div className="space-y-3 mb-5">
+                <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${
+                    isW ? 'bg-slate-100/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/90'
                 }`}>
-                    <span className="text-[11px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0 px-1">
-                        <FiLayers size={14} /> Route:
-                    </span>
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-                        {currentNet.types.map((t) => {
-                            const isRouteAvail = t.available !== false;
-                            const isActive = selectedDataType === t.id;
-                            return (
-                                <button
-                                    key={t.id}
-                                    type="button"
-                                    onClick={() => setSelectedDataType(t.id)}
-                                    className={`px-4 py-2 rounded-xl text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                                        isActive
-                                            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                                            : isRouteAvail
-                                                ? (isW ? 'bg-slate-50 text-slate-700 border-slate-200 hover:border-amber-400/70 hover:bg-amber-50/40' : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:border-amber-500/40')
-                                                : (isW ? 'bg-slate-100 text-slate-500 border-slate-200/80' : 'bg-slate-900/60 text-slate-400 border-slate-800')
-                                    }`}
-                                >
-                                    <span>{t.label}</span>
-                                    {!isRouteAvail && (
-                                        <span className="text-[9px] font-bold normal-case px-1.5 py-0.5 rounded bg-black/10">
-                                            {t.reason || 'Not available'}
-                                        </span>
-                                    )}
-                                </button>
-                            );
-                        })}
-                    </div>
+                    {NETWORKS.map((n) => {
+                        const isSelected = selectedNetwork === n.id;
+                        return (
+                            <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => setSelectedNetwork(n.id)}
+                                className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-all whitespace-nowrap shrink-0 ${
+                                    isSelected
+                                        ? `${n.color} ${n.border} shadow-sm`
+                                        : (isW
+                                            ? 'bg-white/80 text-slate-700 border-transparent hover:bg-white hover:border-slate-200'
+                                            : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-900 hover:border-slate-800')
+                                }`}
+                            >
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-current opacity-80' : 'bg-amber-400'}`} />
+                                {n.name}
+                            </button>
+                        );
+                    })}
                 </div>
-            )}
+
+                {activeTab === 'data' && currentNet.types && (
+                    <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-2xl border ${
+                        isW ? 'bg-white/90 border-slate-200/80' : 'bg-slate-900/75 border-slate-800/85'
+                    }`}>
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
+                            <span className="text-[11px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0 pr-1">
+                                <FiLayers size={13} /> Channel:
+                            </span>
+                            {currentNet.types.map((t) => {
+                                const isRouteAvail = t.available !== false;
+                                const isActive = selectedDataType === t.id;
+                                return (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setSelectedDataType(t.id)}
+                                        className={`px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                            isActive
+                                                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-2xs'
+                                                : isRouteAvail
+                                                    ? (isW ? 'bg-slate-50 text-slate-700 border-slate-200/90 hover:border-amber-400/70 hover:bg-amber-50/50' : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:border-amber-500/40')
+                                                    : (isW ? 'bg-slate-100 text-slate-400 border-slate-200/70' : 'bg-slate-900/60 text-slate-500 border-slate-800/80')
+                                        }`}
+                                    >
+                                        <span>{t.label}</span>
+                                        {!isRouteAvail && (
+                                            <span className={`text-[9px] font-bold normal-case px-1.5 py-0.5 rounded-md ${
+                                                isW ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-800 text-slate-400'
+                                            }`}>
+                                                {t.reason || 'Not available'}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+            </div>
 
             {activeTab === 'data' && !currentRouteStatus.available && (
-                <div className={`mb-5 px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
-                    isW ? 'bg-amber-50/90 border-amber-300/90 text-amber-900' : 'bg-amber-950/35 border-amber-500/35 text-amber-200'
+                <div className={`mb-5 px-4 py-3 rounded-2xl border text-xs font-medium flex items-center gap-2.5 ${
+                    isW ? 'bg-amber-50/90 border-amber-200/90 text-amber-900' : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
                 }`}>
+                    <FiShield className="text-amber-500 shrink-0" size={15} />
                     <span>
-                        <strong>{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
+                        <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
                         {currentRouteStatus.reason || 'Not available'}
                     </span>
                 </div>
             )}
 
             {vendingStatus && (
-                <div className={`mb-5 p-4 sm:p-5 rounded-2xl border flex items-start gap-3.5 shadow-lg ${
+                <div className={`mb-5 p-4 sm:p-5 rounded-2xl border flex items-start gap-3.5 transition-all ${
                     isOk
-                        ? (isW ? 'bg-emerald-50/95 border-emerald-300/90' : 'bg-emerald-950/40 border-emerald-500/40')
-                        : (isW ? 'bg-amber-50/95 border-amber-300/90' : 'bg-amber-950/40 border-amber-500/40')
+                        ? (isW ? 'bg-emerald-50/90 border-emerald-200/90 shadow-sm' : 'bg-emerald-950/35 border-emerald-500/35 shadow-lg')
+                        : (isW ? 'bg-amber-50/90 border-amber-200/90 shadow-sm' : 'bg-amber-950/35 border-amber-500/35 shadow-lg')
                 }`}>
-                    <div className={`p-3 rounded-2xl shadow-sm shrink-0 ${
+                    <div className={`p-2.5 rounded-xl shrink-0 ${
                         isOk ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'
                     }`}>
-                        {isOk ? <FiAward size={20} /> : <FiZap size={20} />}
+                        {isOk ? <FiAward size={18} /> : <FiZap size={18} />}
                     </div>
                     <div className="flex-1 min-w-0">
-                        <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
-                            isOk ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                        }`}>
-                            {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
-                        </span>
-                        <h4 className={`text-sm sm:text-base font-black mt-1 ${
-                            isOk ? (isW ? 'text-emerald-950' : 'text-emerald-300') : (isW ? 'text-amber-950' : 'text-amber-300')
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
+                                isOk
+                                    ? (isW ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/20 text-emerald-300')
+                                    : (isW ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                            }`}>
+                                {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
+                            </span>
+                        </div>
+                        <h4 className={`text-sm font-black mt-1 ${
+                            isOk ? (isW ? 'text-emerald-950' : 'text-emerald-200') : (isW ? 'text-amber-950' : 'text-amber-200')
                         }`}>
                             {isOk ? 'Transaction Completed Successfully' : 'Notice Alert'}
                         </h4>
-                        <p className={`text-xs font-medium mt-1 break-words ${
-                            isOk ? (isW ? 'text-emerald-800' : 'text-emerald-200/90') : (isW ? 'text-amber-800' : 'text-amber-200/90')
+                        <p className={`text-xs mt-1 leading-relaxed break-words ${
+                            isOk ? (isW ? 'text-emerald-800' : 'text-emerald-200/85') : (isW ? 'text-amber-800' : 'text-amber-200/85')
                         }`}>
                             {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
                         </p>
@@ -672,7 +688,9 @@ export default function UserVendingHub() {
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1.5 rounded-xl cursor-pointer text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                        className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                            isW ? 'text-slate-500 hover:bg-white/80 hover:text-slate-800' : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
+                        }`}
                         title="Dismiss"
                     >
                         ✕
@@ -680,46 +698,50 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
-                <VendingWalletCard
-                    cardBg={ui.card}
-                    innerCardBg={ui.inner}
-                    textSub={ui.sub}
-                    isWhite={isW}
-                    walletBalance={walletBalance}
-                    virtualAccount={virtualAccount}
-                    onOpenModal={() => setShowModal(true)}
-                />
-                <VendingFormTab
-                    cardBg={ui.card}
-                    innerCardBg={ui.inner}
-                    textSub={ui.sub}
-                    inputBg={ui.input}
-                    tabContainerBg={ui.tab}
-                    activeTab={activeTab}
-                    setActiveTab={setActiveTab}
-                    canPrintVouchers={true}
-                    selectedNetwork={selectedNetwork}
-                    selectedPackage={selectedPackage}
-                    setSelectedPackage={setSelectedPackage}
-                    loadingCatalog={loadingCatalog}
-                    filteredPackages={filteredPackages}
-                    airtimeAmount={airtimeAmount}
-                    setAirtimeAmount={setAirtimeAmount}
-                    voucherType={voucherType}
-                    setVoucherType={setVoucherType}
-                    setSelectedVoucherPackage={setSelectedVoucherPackage}
-                    selectedVoucherPackage={selectedVoucherPackage}
-                    voucherDenominations={voucherDenominations}
-                    voucherQuantity={voucherQuantity}
-                    setVoucherQuantity={setVoucherQuantity}
-                    recipientPhone={recipientPhone}
-                    setRecipientPhone={setRecipientPhone}
-                    handlePurchase={handlePurchase}
-                    vendingStatus={vendingStatus}
-                    voucherListReceipts={voucherListReceipts}
-                    voucherReceipt={voucherReceipt}
-                />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-4">
+                    <VendingWalletCard
+                        cardBg={ui.card}
+                        innerCardBg={ui.inner}
+                        textSub={ui.sub}
+                        isWhite={isW}
+                        walletBalance={walletBalance}
+                        virtualAccount={virtualAccount}
+                        onOpenModal={() => setShowModal(true)}
+                    />
+                </div>
+                <div className="lg:col-span-8">
+                    <VendingFormTab
+                        cardBg={ui.card}
+                        innerCardBg={ui.inner}
+                        textSub={ui.sub}
+                        inputBg={ui.input}
+                        tabContainerBg={ui.tab}
+                        activeTab={activeTab}
+                        setActiveTab={setActiveTab}
+                        canPrintVouchers={true}
+                        selectedNetwork={selectedNetwork}
+                        selectedPackage={selectedPackage}
+                        setSelectedPackage={setSelectedPackage}
+                        loadingCatalog={loadingCatalog}
+                        filteredPackages={filteredPackages}
+                        airtimeAmount={airtimeAmount}
+                        setAirtimeAmount={setAirtimeAmount}
+                        voucherType={voucherType}
+                        setVoucherType={setVoucherType}
+                        setSelectedVoucherPackage={setSelectedVoucherPackage}
+                        selectedVoucherPackage={selectedVoucherPackage}
+                        voucherDenominations={voucherDenominations}
+                        voucherQuantity={voucherQuantity}
+                        setVoucherQuantity={setVoucherQuantity}
+                        recipientPhone={recipientPhone}
+                        setRecipientPhone={setRecipientPhone}
+                        handlePurchase={handlePurchase}
+                        vendingStatus={vendingStatus}
+                        voucherListReceipts={voucherListReceipts}
+                        voucherReceipt={voucherReceipt}
+                    />
+                </div>
             </div>
 
             <VendingModalKYC
