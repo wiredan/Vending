@@ -42,7 +42,8 @@ export async function onRequestPost(context) {
     const password = String(body?.password || '');
 
     if (phone || pin) {
-      if (!phone || !/^\d{4}$/.test(pin)) {
+      const secret = pin || password;
+      if (!phone || !/^\d{4}$/.test(secret)) {
         return jsonResponse({ success: false, error: 'Phone number and 4-digit PIN are required.' }, 400);
       }
 
@@ -55,7 +56,7 @@ export async function onRequestPost(context) {
         return jsonResponse({ success: false, error: 'Invalid phone number or PIN.' }, 401);
       }
 
-      const valid = await verifyPassword(pin, userRow.password_hash);
+      const valid = await verifyPassword(secret, userRow.password_hash);
       if (!valid) {
         return jsonResponse({ success: false, error: 'Invalid phone number or PIN.' }, 401);
       }
