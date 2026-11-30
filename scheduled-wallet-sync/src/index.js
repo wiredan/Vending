@@ -945,20 +945,22 @@ async function handleAuthRegister(request, env) {
   const password = String(body?.password || '');
   const fullName = String(body?.full_name || body?.fullName || body?.name || '').trim();
 
-  const hasPhonePinFlow = Boolean(phone || pin);
-  if (hasPhonePinFlow) {
-    if (!phone || phone.length < 7) {
+  const usePhoneSignUp = Boolean(phone) && !rawEmail;
+
+  if (usePhoneSignUp) {
+    if (phone.length < 7) {
       return jsonResponse({ success: false, error: 'Valid phone number is required.' }, 400);
     }
-    if (!/^\d{4}$/.test(pin)) {
-      return jsonResponse({ success: false, error: '4-digit PIN is required.' }, 400);
+    const candidatePin = /^\d{4}$/.test(pin) ? pin : /^\d{4}$/.test(password) ? password : '';
+    if (!/^\d{4}$/.test(candidatePin)) {
+      return jsonResponse({ success: false, error: 'Exactly 4-digit PIN is required.' }, 400);
     }
   } else {
     if (!rawEmail || !rawEmail.includes('@')) {
       return jsonResponse({ success: false, error: 'Valid email address is required.' }, 400);
     }
-    if (password.length < 6) {
-      return jsonResponse({ success: false, error: 'Password must be at least 6 characters.' }, 400);
+    if (password.length < 8) {
+      return jsonResponse({ success: false, error: 'Password must be at least 8 characters.' }, 400);
     }
   }
 
@@ -982,7 +984,9 @@ async function handleAuthRegister(request, env) {
     return jsonResponse({ success: false, error: 'An account already exists.' }, 409);
   }
 
-  const secretToHash = hasPhonePinFlow ? pin : password;
+  const secretToHash = usePhoneSignUp
+    ? (/^\d{4}$/.test(pin) ? pin : password)
+    : password;
   const passwordHash = await hashPassword(secretToHash);
   const nameParts = fullName.split(/\s+/).filter(Boolean);
   const defaultLabel = phone
@@ -1108,7 +1112,7 @@ async function handleAuthLogin(request, env) {
   }
 
   if (!email || !password) {
-    return jsonResponse({ success: false, error: 'Phone number and 4-digit PIN are required.' }, 400);
+    return jsonResponse({ success: false, error: 'Email and password are required.' }, 400);
   }
 
   const userRow = await env.DB
@@ -1244,6 +1248,46 @@ async function handleWalletLedger(request, env) {
   });
 }
 
+async function handleWalletSyncRequest(request, env) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const hasCronSecret =
+    Boolean(env?.CRON_SECRET) && authHeader === `Bearer ${env.CRON_SECRET}`;
+
+  if (request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const userId = String(
+      body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
+    ).trim();
+    const email = String(body?.email || '').trim().toLowerCase();
+
+    if (!hasCronSecret && !userId && !email) {
+      return new Response(JSON.stringify({ ok: false, success: false, error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const summary = await runWalletSync(env, { userId, email });
+    return new Response(JSON.stringify(summary), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  if (!hasCronSecret) {
+    return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const summary = await runWalletSync(env);
+  return new Response(JSON.stringify(summary), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 export default {
   async scheduled(_event, env, ctx) {
     if (ctx && typeof ctx.waitUntil === 'function') {
@@ -1348,58 +1392,11 @@ export default {
     }
 
     if (url.pathname === '/api/wallet/sync') {
-      if (request.method === 'POST') {
-        const body = await request.json().catch(() => ({}));
-        const userId = String(
-          body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
-        ).trim();
-        const email = String(body?.email || '').trim().toLowerCase();
-
-        const authHeader = request.headers.get('Authorization') || '';
-        const hasCronSecret =
-          Boolean(env?.CRON_SECRET) && authHeader === `Bearer ${env.CRON_SECRET}`;
-
-        if (!hasCronSecret && !userId && !email) {
-          return new Response(JSON.stringify({ ok: false, success: false, error: 'Unauthorized' }), {
-            status: 401,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-
-        try {
-          const summary = await runWalletSync(env, { userId, email });
-          return new Response(JSON.stringify(summary), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        } catch (err) {
-          return new Response(
-            JSON.stringify({ ok: false, success: false, error: err?.message || 'Wallet sync failed.' }),
-            {
-              status: 500,
-              headers: { 'Content-Type': 'application/json' },
-            }
-          );
-        }
-      }
-
-      const authHeader = request.headers.get('Authorization') || '';
-      if (!env?.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
-        return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
-          status: 401,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
       try {
-        const summary = await runWalletSync(env);
-        return new Response(JSON.stringify(summary), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        return await handleWalletSyncRequest(request, env);
       } catch (err) {
         return new Response(
-          JSON.stringify({ ok: false, error: err?.message || 'Wallet sync failed.' }),
+          JSON.stringify({ ok: false, success: false, error: err?.message || 'Wallet sync failed.' }),
           {
             status: 500,
             headers: { 'Content-Type': 'application/json' },
