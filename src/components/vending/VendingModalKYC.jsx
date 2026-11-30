@@ -6,18 +6,9 @@ export default function VendingModalKYC({
     onClose,
     isWhite,
     textSub,
-    inputBg,
     tabContainerBg,
-    firstName,
-    setFirstName,
-    lastName,
-    setLastName,
-    phone,
-    setPhone,
     idType,
     setIdType,
-    idNumber,
-    setIdNumber,
     handleGenerateVirtualAccount
 }) {
     if (!showModal) return null;
@@ -39,33 +30,6 @@ export default function VendingModalKYC({
                     Generate your Naira funding account number automatically—no BVN, NIN, phone, or name required.
                 </p>
                 <form onSubmit={handleGenerateVirtualAccount} className="space-y-3">
-                    {setFirstName && setLastName && (
-                        <div className="grid grid-cols-2 gap-2">
-                            <input
-                                type="text"
-                                placeholder="First Name (Optional)"
-                                value={firstName || ''}
-                                onChange={(e) => setFirstName(e.target.value)}
-                                className={`${inputBg} border rounded-xl px-3 py-2.5 text-xs outline-none`}
-                            />
-                            <input
-                                type="text"
-                                placeholder="Last Name (Optional)"
-                                value={lastName || ''}
-                                onChange={(e) => setLastName(e.target.value)}
-                                className={`${inputBg} border rounded-xl px-3 py-2.5 text-xs outline-none`}
-                            />
-                        </div>
-                    )}
-                    {setPhone && (
-                        <input
-                            type="tel"
-                            placeholder="Phone Number (Optional)"
-                            value={phone || ''}
-                            onChange={(e) => setPhone(e.target.value)}
-                            className={`w-full ${inputBg} border rounded-xl px-3 py-2.5 text-xs outline-none`}
-                        />
-                    )}
                     {setIdType && (
                         <div className={`grid grid-cols-2 gap-2 p-1 ${tabContainerBg} rounded-xl border`}>
                             <button
@@ -87,16 +51,6 @@ export default function VendingModalKYC({
                                 Instant Vault
                             </button>
                         </div>
-                    )}
-                    {setIdNumber && (
-                        <input
-                            type="text"
-                            maxLength={11}
-                            placeholder="Reference Note (Optional)"
-                            value={idNumber || ''}
-                            onChange={(e) => setIdNumber(e.target.value)}
-                            className={`w-full ${inputBg} border rounded-xl px-3 py-2.5 text-xs font-mono outline-none`}
-                        />
                     )}
                     <button
                         type="submit"
