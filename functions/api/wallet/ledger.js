@@ -1,4 +1,5 @@
 import { jsonResponse } from '../auth/_helpers.js';
+import { syncUserVirtualAccountDeposits } from './sync.js';
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -29,10 +30,20 @@ export async function onRequestGet(context) {
     const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 50) || 50));
     const offset = Math.max(0, Number(url.searchParams.get('offset') || 0) || 0);
 
-    const userRow = await env.DB
-      .prepare('SELECT id, uuid, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+    let userRow = await env.DB
+      .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
       .bind(uid, uid)
       .first();
+
+    if (userRow && url.searchParams.get('sync') !== 'false') {
+      try {
+        await syncUserVirtualAccountDeposits(env, userRow);
+        userRow = await env.DB
+          .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+          .bind(userRow.id)
+          .first();
+      } catch {}
+    }
 
     const identifiers = Array.from(
       new Set([uid, userRow?.id, userRow?.uuid].filter(Boolean).map(String))
