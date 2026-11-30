@@ -9,10 +9,8 @@ function toBase64Url(bytes) {
 }
 
 function fromBase64Url(str) {
-  const padded = String(str || '')
-    .replace(/-/g, '+')
-    .replace(/_/g, '/')
-    .padEnd(Math.ceil(str.length / 4) * 4, '=');
+  const clean = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = clean.padEnd(Math.ceil(clean.length / 4) * 4, '=');
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
@@ -46,6 +44,7 @@ export async function hashPassword(password) {
 export async function verifyPassword(password, storedHash) {
   if (!password || !storedHash || !String(storedHash).includes(':')) return false;
   const [saltB64, hashB64] = String(storedHash).split(':');
+  if (!saltB64 || !hashB64) return false;
   const salt = fromBase64Url(saltB64);
   const expected = fromBase64Url(hashB64);
   const keyMaterial = await crypto.subtle.importKey(
@@ -103,6 +102,8 @@ export function formatPublicUser(row) {
   const userRole = row.role || (Number(row.is_admin) === 1 ? 'admin' : 'user');
   const adminFlag = Number(row.is_admin ?? (userRole === 'admin' ? 1 : 0));
   const resolvedWallet = row.wallet_address || row.sidra_wallet || row.sidra_wallet_address || '';
+  const rawBalance = Number(row.balance);
+  const formattedBalance = Number.isFinite(rawBalance) ? Number(rawBalance.toFixed(2)) : 0;
 
   return {
     id: row.id,
@@ -116,7 +117,7 @@ export function formatPublicUser(row) {
     is_admin: adminFlag,
     kyc_verified: Number(row.kyc_verified) || 0,
     kyc_status: row.kyc_status || 'unverified',
-    balance: Number(row.balance) || 0,
+    balance: formattedBalance,
     dan_balance: computedDan,
     sda_balance: Number(row.sda_balance) || 0,
     is_premium: premiumFlag,
