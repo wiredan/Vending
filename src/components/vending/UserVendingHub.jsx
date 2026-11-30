@@ -16,7 +16,7 @@ const NETWORKS = [
         types: [
             { id: 'gifting', label: 'Gifting', available: true },
             { id: 'share', label: 'Data Share', available: true },
-            { id: 'sme', label: 'SME', available: false, reason: 'Not available' }
+            { id: 'sme', label: 'SME', available: true }
         ]
     },
     {
@@ -145,7 +145,8 @@ function findAnyCachedNetworkPackages(network, memoryCache) {
         'data',
         'gifting',
         'cg',
-        'share'
+        'share',
+        'sme'
     ];
     for (const typeId of candidateTypes) {
         const mem = memoryCache?.current?.get(`${network}::${typeId}`)?.items;
