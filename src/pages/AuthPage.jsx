@@ -25,6 +25,20 @@ export default function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const isPinOnlyMode =
+    mode === 'register' && !String(email || '').trim() && Boolean(String(phone || '').trim());
+  const maxSecretLength = isPinOnlyMode ? 4 : 8;
+
+  const handleSecretChange = (rawValue) => {
+    let nextValue = String(rawValue || '');
+    if (isPinOnlyMode) {
+      nextValue = nextValue.replace(/\D+/g, '').slice(0, 4);
+    } else {
+      nextValue = nextValue.slice(0, 8);
+    }
+    setPassword(nextValue);
+  };
+
   const ensureVirtualAccountOnUser = async (rawUser, token, fallback = {}) => {
     const baseUser = rawUser && typeof rawUser === 'object' ? { ...rawUser } : {};
     let virtualAccount = baseUser.virtualAccount || fallback.virtualAccount || null;
@@ -110,8 +124,8 @@ export default function AuthPage() {
           setErrorMsg('Exactly 4-digit PIN is required when signing up with phone number.');
           return;
         }
-      } else if (cleanPassword.length < 8) {
-        setErrorMsg('Password must be at least 8 characters.');
+      } else if (cleanPassword.length !== 8) {
+        setErrorMsg('Password must be exactly 8 characters.');
         return;
       }
     } else if (!rawEmail && (!cleanPhone || cleanPhone.length < 7)) {
@@ -237,7 +251,7 @@ export default function AuthPage() {
           <p className="text-xs text-slate-600 leading-relaxed">
             {mode === 'login'
               ? 'Sign in with Email or Phone Number, or continue with Google OAuth.'
-              : 'Sign up with Phone (4-digit PIN) or Email (8+ char password, email optional) or Google OAuth.'}
+              : 'Sign up with Phone (4-digit PIN) or Email (8-char password, email optional) or Google OAuth.'}
           </p>
         </div>
 
@@ -355,22 +369,18 @@ export default function AuthPage() {
 
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-              {mode === 'register' && !String(email || '').trim() && String(phone || '').trim()
-                ? '4-Digit PIN'
-                : 'Password'}
+              {isPinOnlyMode ? '4-Digit PIN' : 'Password'}
             </label>
             <div className="relative">
               <FiLock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               <input
                 type="password"
                 required
-                placeholder={
-                  mode === 'register' && !String(email || '').trim() && String(phone || '').trim()
-                    ? '••••'
-                    : '••••••••'
-                }
+                inputMode={isPinOnlyMode ? 'numeric' : undefined}
+                maxLength={maxSecretLength}
+                placeholder={isPinOnlyMode ? '••••' : '••••••••'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => handleSecretChange(e.target.value)}
                 className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
               />
             </div>
