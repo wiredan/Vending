@@ -9,13 +9,15 @@ function makeKey(key, scope) {
   return `wiredan_vending::${normalizeScope(scope)}::${String(key || '').trim()}`;
 }
 
-function getStorage() {
+function safeStorageCall(fn, fallback = null) {
   try {
-    if (typeof localStorage !== 'undefined' && localStorage) {
-      return localStorage;
+    if (typeof localStorage === 'undefined' || !localStorage) {
+      return fallback;
     }
-  } catch {}
-  return null;
+    return fn(localStorage);
+  } catch {
+    return fallback;
+  }
 }
 
 export const vendingCache = {
@@ -24,10 +26,9 @@ export const vendingCache = {
     if (memoryStore.has(fullKey)) {
       return memoryStore.get(fullKey);
     }
+    const raw = safeStorageCall((storage) => storage.getItem(fullKey), null);
+    if (raw === null) return fallback;
     try {
-      const storage = getStorage();
-      const raw = storage ? storage.getItem(fullKey) : null;
-      if (raw === null || raw === undefined) return fallback;
       const parsed = JSON.parse(raw);
       memoryStore.set(fullKey, parsed);
       return parsed;
@@ -39,24 +40,18 @@ export const vendingCache = {
   set(key, value, scope = 'guest') {
     const fullKey = makeKey(key, scope);
     memoryStore.set(fullKey, value);
-    try {
-      const storage = getStorage();
-      if (storage) {
-        storage.setItem(fullKey, JSON.stringify(value));
-      }
-    } catch {}
+    safeStorageCall((storage) => {
+      storage.setItem(fullKey, JSON.stringify(value));
+    });
     return value;
   },
 
   remove(key, scope = 'guest') {
     const fullKey = makeKey(key, scope);
     memoryStore.delete(fullKey);
-    try {
-      const storage = getStorage();
-      if (storage) {
-        storage.removeItem(fullKey);
-      }
-    } catch {}
+    safeStorageCall((storage) => {
+      storage.removeItem(fullKey);
+    });
   },
 
   clearScope(scope = 'guest') {
@@ -66,20 +61,17 @@ export const vendingCache = {
         memoryStore.delete(k);
       }
     }
-    try {
-      const storage = getStorage();
-      if (storage) {
-        const keysToRemove = [];
-        for (let i = 0; i < storage.length; i += 1) {
-          const k = storage.key(i);
-          if (k && k.startsWith(prefix)) {
-            keysToRemove.push(k);
-          }
-        }
-        for (const k of keysToRemove) {
-          storage.removeItem(k);
+    safeStorageCall((storage) => {
+      const keysToRemove = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const k = storage.key(i);
+        if (k && k.startsWith(prefix)) {
+          keysToRemove.push(k);
         }
       }
-    } catch {}
+      for (const k of keysToRemove) {
+        storage.removeItem(k);
+      }
+    });
   }
 };
