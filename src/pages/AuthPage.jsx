@@ -16,6 +16,62 @@ export default function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const ensureVirtualAccountOnUser = async (rawUser, token, fallback = {}) => {
+    const baseUser = rawUser && typeof rawUser === 'object' ? { ...rawUser } : {};
+    let virtualAccount = baseUser.virtualAccount || fallback.virtualAccount || null;
+
+    if (!virtualAccount?.accountNumber) {
+      const uid = baseUser.uuid || baseUser.id || '';
+      const userEmail = baseUser.email || fallback.email || '';
+      const userPhone = baseUser.phone || fallback.phone || '';
+      const userFullName = baseUser.full_name || baseUser.fullName || fallback.fullName || '';
+
+      try {
+        const res = await fetch('/api/wallet/create-virtual-account', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(uid ? { 'X-User-Id': String(uid) } : {}),
+          },
+          credentials: 'include',
+          body: JSON.stringify({
+            userId: uid,
+            email: userEmail,
+            phone: userPhone,
+            fullName: userFullName,
+          }),
+        });
+        const vaData = await res.json().catch(() => null);
+        if (res.ok && vaData?.success && vaData?.accountNumber) {
+          virtualAccount = {
+            accountNumber: vaData.accountNumber,
+            bankName: vaData.bankName || 'Wiredan-Vault',
+            accountName: vaData.accountName || userFullName || userEmail || 'Wiredan User',
+            accountHolderName:
+              vaData.accountHolderName ||
+              vaData.accountName ||
+              userFullName ||
+              userEmail ||
+              'Wiredan User',
+          };
+        }
+      } catch {}
+    }
+
+    if (virtualAccount?.accountNumber) {
+      return {
+        ...baseUser,
+        virtualAccount,
+        virtual_account_number: baseUser.virtual_account_number || virtualAccount.accountNumber,
+        virtual_bank_name: baseUser.virtual_bank_name || virtualAccount.bankName,
+        virtual_account_name: baseUser.virtual_account_name || virtualAccount.accountName,
+      };
+    }
+
+    return baseUser;
+  };
+
   const handleEmailSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
@@ -62,7 +118,20 @@ export default function AuthPage() {
         return;
       }
 
-      login(data.user || data, data.token);
+      const finalUser =
+        mode === 'register'
+          ? await ensureVirtualAccountOnUser(data.user || data, data.token, {
+              email: cleanEmail,
+              phone: String(phone || '').trim(),
+              fullName: String(fullName || '').trim(),
+              virtualAccount: data.virtualAccount,
+            })
+          : {
+              ...(data.user || data),
+              ...(data.virtualAccount ? { virtualAccount: data.virtualAccount } : {}),
+            };
+
+      login(finalUser, data.token);
       navigate('/vending', { replace: true });
     } catch {
       setErrorMsg('Network error while authenticating.');
@@ -94,7 +163,11 @@ export default function AuthPage() {
         return;
       }
 
-      login(data.user || data, data.token);
+      const finalUser = await ensureVirtualAccountOnUser(data.user || data, data.token, {
+        virtualAccount: data.virtualAccount,
+      });
+
+      login(finalUser, data.token);
       navigate('/vending', { replace: true });
     } catch {
       setErrorMsg('Network error during Google sign-in.');
