@@ -225,6 +225,9 @@ export default function UserVendingHub() {
     const [voucherQuantity, setVoucherQuantity] = useState(1);
     const [airtimeAmount, setAirtimeAmount] = useState('');
     const [recipientPhone, setRecipientPhone] = useState('');
+    const [pendingPurchaseEvent, setPendingPurchaseEvent] = useState(null);
+    const [confirmPhoneValue, setConfirmPhoneValue] = useState('');
+    const [isEditingConfirmPhone, setIsEditingConfirmPhone] = useState(false);
     const [vendingStatus, setVendingStatus] = useState('');
     const [voucherReceipt, setVoucherReceipt] = useState(null);
     const [voucherListReceipts, setVoucherListReceipts] = useState([]);
@@ -457,14 +460,17 @@ export default function UserVendingHub() {
         }
     };
 
-    const handlePurchase = async (e) => {
-        e.preventDefault();
+    const executePurchaseFlow = async (e, overridePhone) => {
+        if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+        }
+        const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
         const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
         if (activeTab === 'data' && !routeStatus.available) return alert(routeStatus.reason || 'Not available');
         if (activeTab === 'data' && !selectedPackage) return alert('Select data package.');
         if (activeTab === 'airtime' && Number(airtimeAmount || 0) < 50) return alert('Min airtime is ₦50.');
         if (activeTab === 'voucher' && !selectedVoucherPackage && Number(airtimeAmount || 0) < 100) return alert('Select a voucher denomination or enter a valid amount.');
-        if (activeTab !== 'voucher' && !recipientPhone) return alert('Enter recipient phone.');
+        if (activeTab !== 'voucher' && !effectivePhone) return alert('Enter recipient phone.');
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         setVendingStatus('Processing transaction with fulfillment gateway...');
         setVoucherReceipt(null);
@@ -511,7 +517,7 @@ export default function UserVendingHub() {
                     planName: pName,
                     amount: pAmount,
                     retailPrice: pRetailPrice,
-                    phone: recipientPhone || user?.phone || '08030000000',
+                    phone: effectivePhone || user?.phone || '08030000000',
                     userId: uid,
                     isVoucher: isVoucherTab,
                     quantity: voucherQuantity,
@@ -521,9 +527,9 @@ export default function UserVendingHub() {
 
             if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
                 const fallbackMsg = activeTab === 'airtime'
-                    ? `Airtime Top-up of ₦${pAmount?.toLocaleString()} to ${recipientPhone || user?.phone} was completed successfully.`
+                    ? `Airtime Top-up of ₦${pAmount?.toLocaleString()} to ${effectivePhone || user?.phone} was completed successfully.`
                     : activeTab === 'data'
-                        ? `Data bundle subscription successfully delivered to ${recipientPhone || user?.phone}.`
+                        ? `Data bundle subscription successfully delivered to ${effectivePhone || user?.phone}.`
                         : `Successfully generated ${voucherQuantity} Airtime E-PIN Voucher Slip(s)!`;
                 setVendingStatus(`✅ Success: ${hideVendor(result.message) || fallbackMsg}`);
                 if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
@@ -540,6 +546,36 @@ export default function UserVendingHub() {
         } catch {
             setVendingStatus('❌ Network error communicating with fulfillment node.');
         }
+    };
+
+    const handlePurchase = async (e) => {
+        if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+        }
+        const previewPhone = String(recipientPhone || user?.phone || '').trim();
+        if (activeTab !== 'voucher' && !previewPhone) {
+            return alert('Enter recipient phone.');
+        }
+        setConfirmPhoneValue(previewPhone);
+        setIsEditingConfirmPhone(false);
+        setPendingPurchaseEvent(e || { preventDefault: () => {} });
+    };
+
+    const handleConfirmPhoneAndProceed = async () => {
+        const cleanedPhone = String(confirmPhoneValue || '').trim();
+        if (activeTab !== 'voucher' && !cleanedPhone) {
+            return alert('Enter recipient phone.');
+        }
+        setRecipientPhone(cleanedPhone);
+        const ev = pendingPurchaseEvent;
+        setPendingPurchaseEvent(null);
+        setIsEditingConfirmPhone(false);
+        await executePurchaseFlow(ev, cleanedPhone);
+    };
+
+    const handleCancelPhoneConfirm = () => {
+        setPendingPurchaseEvent(null);
+        setIsEditingConfirmPhone(false);
     };
 
     const filteredPackages = useMemo(() => packages.map(normPkg), [packages]);
@@ -828,6 +864,87 @@ export default function UserVendingHub() {
                     />
                 </div>
             </div>
+
+            {pendingPurchaseEvent && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+                    <div className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-5 ${ui.card}`}>
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                                    <FiSmartphone size={12} /> Confirm Recipient Number
+                                </span>
+                                <h3 className="text-lg font-black tracking-tight mt-2">
+                                    Verify Number Before Delivery
+                                </h3>
+                                <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
+                                    Check that the recipient phone number below is accurate or edit it before proceeding.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleCancelPhoneConfirm}
+                                className={`text-xs font-bold px-2.5 py-1.5 rounded-xl cursor-pointer transition-colors ${
+                                    isW ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                                }`}
+                                title="Cancel"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${ui.inner}`}>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className={`text-[10px] font-black uppercase tracking-widest ${ui.sub}`}>
+                                    Recipient Phone ({currentNet.name})
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditingConfirmPhone(prev => !prev)}
+                                    className="text-xs font-extrabold text-amber-500 hover:text-amber-400 underline underline-offset-4 cursor-pointer"
+                                >
+                                    {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
+                                </button>
+                            </div>
+
+                            {isEditingConfirmPhone ? (
+                                <input
+                                    type="tel"
+                                    value={confirmPhoneValue}
+                                    onChange={(e) => setConfirmPhoneValue(e.target.value)}
+                                    placeholder="08012345678"
+                                    autoFocus
+                                    className={`w-full rounded-2xl border px-4 py-3 text-2xl sm:text-3xl font-black tracking-wider outline-none transition-all ${ui.input}`}
+                                />
+                            ) : (
+                                <div className="text-2xl sm:text-3xl font-black tracking-wider break-all py-1">
+                                    {confirmPhoneValue || '—'}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                onClick={handleCancelPhoneConfirm}
+                                className={`w-full py-3.5 px-4 rounded-2xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
+                                    isW
+                                        ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                                        : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                                }`}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleConfirmPhoneAndProceed}
+                                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer shadow-sm transition-all"
+                            >
+                                Proceed
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <VendingModalKYC
                 showModal={showModal}
