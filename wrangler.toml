@@ -2,6 +2,9 @@ name = "vending"
 main = "scheduled-wallet-sync/src/index.js"
 compatibility_date = "2026-11-01"
 
+[vars]
+PAYSTACK_PUBLIC_KEY = "pk_live_244d4b45d3b79ca0d636a195f7cbb52faf4ed7ba"
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"
