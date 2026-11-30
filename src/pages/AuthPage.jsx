@@ -92,7 +92,7 @@ export default function AuthPage() {
     const cleanFullName = String(fullName || '').trim();
 
     if (!cleanPassword) {
-      setErrorMsg('Enter a password.');
+      setErrorMsg('Enter a password or 4-digit PIN.');
       return;
     }
 
@@ -105,8 +105,13 @@ export default function AuthPage() {
         setErrorMsg('Enter a valid email address or leave it blank.');
         return;
       }
-      if (cleanPassword.length < 6) {
-        setErrorMsg('Password must be at least 6 characters.');
+      if (!rawEmail && cleanPhone) {
+        if (!/^\d{4}$/.test(cleanPassword)) {
+          setErrorMsg('Exactly 4-digit PIN is required when signing up with phone number.');
+          return;
+        }
+      } else if (cleanPassword.length < 8) {
+        setErrorMsg('Password must be at least 8 characters.');
         return;
       }
     } else if (!rawEmail && (!cleanPhone || cleanPhone.length < 7)) {
@@ -232,7 +237,7 @@ export default function AuthPage() {
           <p className="text-xs text-slate-600 leading-relaxed">
             {mode === 'login'
               ? 'Sign in with Email or Phone Number, or continue with Google OAuth.'
-              : 'Sign up with Phone or Email (email optional) or continue with Google OAuth.'}
+              : 'Sign up with Phone (4-digit PIN) or Email (8+ char password, email optional) or Google OAuth.'}
           </p>
         </div>
 
@@ -351,7 +356,7 @@ export default function AuthPage() {
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
               {mode === 'register' && !String(email || '').trim() && String(phone || '').trim()
-                ? 'Password or 4-Digit PIN'
+                ? '4-Digit PIN'
                 : 'Password'}
             </label>
             <div className="relative">
@@ -359,7 +364,11 @@ export default function AuthPage() {
               <input
                 type="password"
                 required
-                placeholder="••••••••"
+                placeholder={
+                  mode === 'register' && !String(email || '').trim() && String(phone || '').trim()
+                    ? '••••'
+                    : '••••••••'
+                }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
