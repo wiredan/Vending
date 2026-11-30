@@ -14,3 +14,22 @@ not_found_handling = "single-page-application"
 binding = "DB"
 database_name = "wiredan-vending-db"
 database_id = "A48dd0f8-c19e-4556-8073-aa953c824179"
+
+[observability]
+enabled = false
+head_sampling_rate = 1
+redact_query_string = false
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true
+
+[observability.issues]
+enabled = true
