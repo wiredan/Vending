@@ -1,4 +1,4 @@
-import { getCatalogPackages } from './utils/peyflexCatalog.js';
+import { getCatalogPackages } from './utils/meledataCatalog.js';
 import { jsonResponse } from './auth/_helpers.js';
 
 const CORS_HEADERS = {
