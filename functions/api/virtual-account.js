@@ -9,31 +9,56 @@ function normalizePhone(rawPhone) {
   return digits;
 }
 
-async function generateUniqueVirtualAccountNumber(db, phoneDigits = '') {
-  const cleanPhone = String(phoneDigits || '').replace(/\D+/g, '');
-  for (let attempt = 0; attempt < 15; attempt += 1) {
-    let candidate = '';
-    if (attempt === 0 && cleanPhone.length >= 10) {
-      candidate = cleanPhone.slice(-10);
-    } else {
-      const randomBytes = crypto.getRandomValues(new Uint8Array(5));
-      let numStr = '70';
-      for (let i = 0; i < randomBytes.length; i += 1) {
-        numStr += String(randomBytes[i] % 10);
-      }
-      candidate = numStr.slice(0, 10);
-    }
+async function provisionPaystackTitanAccount(secretKey, { email, firstName, lastName, phone }) {
+  const cleanKey = String(secretKey || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanKey || !cleanEmail) return null;
 
-    const exists = await db
-      .prepare('SELECT id FROM users WHERE virtual_account_number = ? LIMIT 1')
-      .bind(candidate)
-      .first();
-    if (!exists) {
-      return candidate;
-    }
+  const headers = {
+    Authorization: `Bearer ${cleanKey}`,
+    'Content-Type': 'application/json',
+  };
+
+  try {
+    const customerRes = await fetch('https://api.paystack.co/customer', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        email: cleanEmail,
+        first_name: String(firstName || '').trim() || 'Wiredan',
+        last_name: String(lastName || '').trim() || 'User',
+        ...(phone ? { phone: String(phone).trim() } : {}),
+      }),
+    });
+    const customerJson = await customerRes.json().catch(() => null);
+    const customerCode = String(
+      customerJson?.data?.customer_code || customerJson?.data?.id || ''
+    ).trim();
+
+    if (!customerCode) return null;
+
+    const dvaRes = await fetch('https://api.paystack.co/dedicated_account', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        customer: customerCode,
+        preferred_bank: 'titan-paystack',
+      }),
+    });
+    const dvaJson = await dvaRes.json().catch(() => null);
+    const dvaData = dvaJson?.data || null;
+    const accountNumber = String(dvaData?.account_number || '').trim();
+
+    if (!dvaRes.ok || !dvaJson?.status || !accountNumber) return null;
+
+    return {
+      accountNumber,
+      bankName: String(dvaData?.bank?.name || 'Paystack-Titan').trim() || 'Paystack-Titan',
+      accountName: String(dvaData?.account_name || '').trim() || '',
+    };
+  } catch {
+    return null;
   }
-
-  return String(Date.now()).slice(-10);
 }
 
 async function findUserRow(db, { uid, email, phone }) {
@@ -86,26 +111,44 @@ export async function onRequestPost(context) {
       return jsonResponse({ success: false, error: 'User account not found.' }, 404);
     }
 
-    let accountNumber = String(userRow.virtual_account_number || '').trim();
-    let bankName = String(userRow.virtual_bank_name || '').trim() || 'Wiredan-Vault';
+    const resolvedEmail = String(userRow.email || email || '').trim().toLowerCase();
+    const resolvedPhone = phone || String(userRow.phone || '').trim();
+    const resolvedFirst = firstName || String(userRow.first_name || '').trim();
+    const resolvedLast = lastName || String(userRow.last_name || '').trim();
+
+    let accountNumber = String(userRow.virtual_account_number || '').trim() || null;
+    let bankName = accountNumber
+      ? String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan'
+      : null;
     let accountName =
       String(userRow.virtual_account_name || '').trim() ||
-      `${firstName} ${lastName}`.trim() ||
+      `${resolvedFirst} ${resolvedLast}`.trim() ||
       userRow.full_name ||
-      userRow.phone ||
-      userRow.email ||
+      resolvedPhone ||
+      resolvedEmail ||
       'Wiredan User';
 
-    if (!accountNumber) {
-      accountNumber = await generateUniqueVirtualAccountNumber(
-        env.DB,
-        phone || userRow.phone || ''
-      );
-      bankName = 'Wiredan-Vault';
+    if (!accountNumber || String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
+      const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
+        email: resolvedEmail,
+        firstName: resolvedFirst,
+        lastName: resolvedLast,
+        phone: resolvedPhone,
+      });
+
+      if (titanAcct?.accountNumber) {
+        accountNumber = titanAcct.accountNumber;
+        bankName = titanAcct.bankName || 'Paystack-Titan';
+        if (titanAcct.accountName) {
+          accountName = titanAcct.accountName;
+        }
+      } else if (String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
+        accountNumber = null;
+        bankName = null;
+      }
     }
 
     const combinedName = `${firstName} ${lastName}`.trim();
-    const resolvedPhone = phone || String(userRow.phone || '').trim();
 
     await env.DB
       .prepare(
@@ -114,8 +157,8 @@ export async function onRequestPost(context) {
              last_name = COALESCE(NULLIF(?, ''), last_name),
              full_name = CASE WHEN COALESCE(full_name, '') = '' AND ? != '' THEN ? ELSE full_name END,
              phone = COALESCE(NULLIF(?, ''), phone),
-             kyc_verified = 1,
-             kyc_status = 'verified',
+             kyc_verified = CASE WHEN ? IS NOT NULL AND ? != '' THEN 1 ELSE 0 END,
+             kyc_status = CASE WHEN ? IS NOT NULL AND ? != '' THEN 'verified' ELSE 'unverified' END,
              virtual_account_number = ?,
              virtual_bank_name = ?,
              virtual_account_name = ?,
@@ -129,11 +172,27 @@ export async function onRequestPost(context) {
         combinedName,
         resolvedPhone,
         accountNumber,
+        accountNumber,
+        accountNumber,
+        accountNumber,
+        accountNumber,
         bankName,
         accountName,
         userRow.id
       )
       .run();
+
+    if (!accountNumber) {
+      return jsonResponse({
+        success: false,
+        pending: true,
+        accountNumber: null,
+        bankName: null,
+        accountName,
+        accountHolderName: accountName,
+        error: 'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.',
+      });
+    }
 
     return jsonResponse({
       success: true,
