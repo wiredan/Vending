@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { FiCreditCard, FiCopy, FiCheck } from 'react-icons/fi';
 
 export default function VendingWalletCard({
@@ -11,14 +11,25 @@ export default function VendingWalletCard({
     onOpenModal
 }) {
     const [copiedAccount, setCopiedAccount] = useState(false);
+    const copyTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        };
+    }, []);
 
     const copyAccount = () => {
-        if (!virtualAccount?.accountNumber) return;
-        navigator.clipboard?.writeText(virtualAccount.accountNumber).catch(() => {});
+        const acct = String(virtualAccount?.accountNumber || '').trim();
+        if (!acct) return;
+        navigator.clipboard?.writeText(acct).catch(() => {});
         setCopiedAccount(true);
-        setTimeout(() => setCopiedAccount(false), 2000);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedAccount(false), 2000);
     };
 
+    const rawBal = Number(walletBalance);
+    const displayBalance = Number.isFinite(rawBal) ? rawBal : 0;
     const holderName = virtualAccount?.accountHolderName || virtualAccount?.accountName || '';
 
     return (
@@ -29,7 +40,7 @@ export default function VendingWalletCard({
                     <FiCreditCard className="text-amber-500" />
                 </div>
                 <div className="text-2xl font-black text-emerald-500 font-mono">
-                    ₦{Number(walletBalance || 0).toLocaleString()}
+                    ₦{displayBalance.toLocaleString()}
                 </div>
             </div>
 
