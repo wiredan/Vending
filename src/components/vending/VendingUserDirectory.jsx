@@ -1,15 +1,24 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { FiUsers, FiSearch, FiCopy, FiCheck } from 'react-icons/fi';
 
 export default function VendingUserDirectory({ users = [], loading = false, isLight = true }) {
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState('');
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const handleCopy = (val) => {
     if (!val) return;
-    navigator.clipboard?.writeText(String(val)).catch(() => {});
-    setCopiedId(String(val));
-    setTimeout(() => setCopiedId(''), 1800);
+    const text = String(val);
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedId(text);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId(''), 1800);
   };
 
   const filtered = users.filter((u) => {
@@ -68,9 +77,10 @@ export default function VendingUserDirectory({ users = [], loading = false, isLi
               </tr>
             ) : (
               filtered.map((u, idx) => {
-                const uid = u.uuid || u.id || 'UNKNOWN';
+                const uid = String(u.uuid || u.id || 'UNKNOWN');
+                const rowKey = u.uuid || u.id || u.email || idx;
                 return (
-                  <tr key={idx}>
+                  <tr key={rowKey}>
                     <td className="py-2.5 pr-3">
                       <div className={`font-bold ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
                         {u.full_name || u.email || uid}
@@ -86,7 +96,7 @@ export default function VendingUserDirectory({ users = [], loading = false, isLi
                           className="hover:text-emerald-500 cursor-pointer"
                           title="Copy UUID"
                         >
-                          {copiedId === String(uid) ? <FiCheck size={10} className="text-emerald-500" /> : <FiCopy size={10} />}
+                          {copiedId === uid ? <FiCheck size={10} className="text-emerald-500" /> : <FiCopy size={10} />}
                         </button>
                       </div>
                     </td>
