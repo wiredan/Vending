@@ -5,7 +5,7 @@ import {
   formatPublicUser,
 } from '../../functions/api/auth/_helpers.js';
 
-async function fetchRecentSuccessfulTransactions(secretKey, perPage = 50) {
+async function fetchRecentSuccessfulTransactions(secretKey, perPage = 100) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
 
@@ -33,6 +33,7 @@ async function fetchRecentSuccessfulTransactions(secretKey, perPage = 50) {
 function indexUsersForMatching(users) {
   const byAccount = new Map();
   const byEmail = new Map();
+  const byIdOrUuid = new Map();
 
   for (const user of users) {
     const acct = String(user?.virtual_account_number || '').trim();
@@ -43,9 +44,15 @@ function indexUsersForMatching(users) {
     if (email && !byEmail.has(email)) {
       byEmail.set(email, user);
     }
+    if (user?.id !== undefined && user?.id !== null) {
+      byIdOrUuid.set(String(user.id), user);
+    }
+    if (user?.uuid) {
+      byIdOrUuid.set(String(user.uuid), user);
+    }
   }
 
-  return { byAccount, byEmail };
+  return { byAccount, byEmail, byIdOrUuid };
 }
 
 async function getExistingReferences(db, references) {
@@ -72,14 +79,37 @@ async function getExistingReferences(db, references) {
   return existing;
 }
 
-export async function runWalletSync(env) {
+export async function runWalletSync(env, options = {}) {
   if (!env?.DB) {
     throw new Error('Database binding DB is missing.');
   }
 
+  const targetUserId = String(options?.userId || '').trim();
+  const targetEmail = String(options?.email || '').trim().toLowerCase();
+
   const secretKey = String(env?.PAYSTACK_SECRET_KEY || '').trim();
   if (!secretKey) {
-    return { ok: false, reason: 'missing_paystack_secret' };
+    let targetBalance = null;
+    if (targetUserId || targetEmail) {
+      const row = targetUserId
+        ? await env.DB
+            .prepare('SELECT id, uuid, email, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+            .bind(targetUserId, targetUserId)
+            .first()
+        : await env.DB
+            .prepare('SELECT id, uuid, email, balance FROM users WHERE lower(email) = lower(?) LIMIT 1')
+            .bind(targetEmail)
+            .first();
+      if (row) targetBalance = Number(row.balance) || 0;
+    }
+    return {
+      ok: false,
+      success: false,
+      reason: 'missing_paystack_secret',
+      synced_new_deposits: 0,
+      creditedTransactions: 0,
+      current_balance: targetBalance,
+    };
   }
 
   const usersRes = await env.DB
@@ -95,26 +125,40 @@ export async function runWalletSync(env) {
   if (users.length === 0) {
     return {
       ok: true,
+      success: true,
       paystackCalls: 0,
       checkedUsers: 0,
       creditedTransactions: 0,
+      synced_new_deposits: 0,
+      current_balance: null,
     };
   }
 
-  const txList = await fetchRecentSuccessfulTransactions(secretKey, 50);
-  if (txList.length === 0) {
-    return {
-      ok: true,
-      paystackCalls: 1,
-      checkedUsers: users.length,
-      creditedTransactions: 0,
-    };
-  }
+  const { byAccount, byEmail, byIdOrUuid } = indexUsersForMatching(users);
+  const scopedUser =
+    (targetUserId && byIdOrUuid.get(targetUserId)) ||
+    (targetEmail && byEmail.get(targetEmail)) ||
+    null;
 
-  const { byAccount, byEmail } = indexUsersForMatching(users);
+  const txList = await fetchRecentSuccessfulTransactions(secretKey, 100);
   const runningBalances = new Map(
     users.map((u) => [String(u.id), Number(u.balance) || 0])
   );
+
+  if (txList.length === 0) {
+    const latestBal = scopedUser
+      ? runningBalances.get(String(scopedUser.id)) ?? 0
+      : null;
+    return {
+      ok: true,
+      success: true,
+      paystackCalls: 1,
+      checkedUsers: users.length,
+      creditedTransactions: 0,
+      synced_new_deposits: 0,
+      current_balance: latestBal,
+    };
+  }
 
   const matchedCandidates = [];
   const seenRefsInBatch = new Set();
@@ -128,6 +172,8 @@ export async function runWalletSync(env) {
     const txAcct = String(
       tx?.authorization?.receiver_bank_account_number ||
         tx?.metadata?.receiver_account_number ||
+        tx?.metadata?.virtual_account_number ||
+        tx?.metadata?.account_number ||
         ''
     ).trim();
     const txEmail = String(tx?.customer?.email || '').trim().toLowerCase();
@@ -139,6 +185,10 @@ export async function runWalletSync(env) {
 
     if (!matchedUser) continue;
 
+    if (scopedUser && String(matchedUser.id) !== String(scopedUser.id)) {
+      continue;
+    }
+
     seenRefsInBatch.add(ref);
     matchedCandidates.push({
       user: matchedUser,
@@ -149,11 +199,17 @@ export async function runWalletSync(env) {
   }
 
   if (matchedCandidates.length === 0) {
+    const latestBal = scopedUser
+      ? runningBalances.get(String(scopedUser.id)) ?? 0
+      : null;
     return {
       ok: true,
+      success: true,
       paystackCalls: 1,
       checkedUsers: users.length,
       creditedTransactions: 0,
+      synced_new_deposits: 0,
+      current_balance: latestBal,
     };
   }
 
@@ -162,11 +218,17 @@ export async function runWalletSync(env) {
   const newDeposits = matchedCandidates.filter((c) => !existingRefs.has(c.ref));
 
   if (newDeposits.length === 0) {
+    const latestBal = scopedUser
+      ? runningBalances.get(String(scopedUser.id)) ?? 0
+      : null;
     return {
       ok: true,
+      success: true,
       paystackCalls: 1,
       checkedUsers: users.length,
       creditedTransactions: 0,
+      synced_new_deposits: 0,
+      current_balance: latestBal,
     };
   }
 
@@ -248,15 +310,28 @@ export async function runWalletSync(env) {
             .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
             .bind(next, deposit.user.id),
         ]);
+        runningBalances.set(String(deposit.user.id), next);
       } catch {}
     }
   }
 
+  let latestBalance = null;
+  if (scopedUser) {
+    const freshScoped = await env.DB
+      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+      .bind(scopedUser.id)
+      .first();
+    latestBalance = Number(freshScoped?.balance ?? runningBalances.get(String(scopedUser.id)) ?? 0);
+  }
+
   return {
     ok: true,
+    success: true,
     paystackCalls: 1,
     checkedUsers: users.length,
     creditedTransactions,
+    synced_new_deposits: creditedTransactions,
+    current_balance: latestBalance,
   };
 }
 
@@ -430,20 +505,156 @@ async function handleWalletBalance(request, env) {
     return jsonResponse({ success: false, error: 'User wallet not found.' }, 404);
   }
 
-  const virtualAccount = row.virtual_account_number
+  const shouldSync = url.searchParams.get('sync') !== 'false';
+  let activeRow = row;
+  if (shouldSync && row.virtual_account_number && env?.PAYSTACK_SECRET_KEY) {
+    try {
+      const syncResult = await runWalletSync(env, {
+        userId: row.uuid || row.id,
+        email: row.email,
+      });
+      if (syncResult?.synced_new_deposits > 0 || Number.isFinite(Number(syncResult?.current_balance))) {
+        const refreshed = await env.DB
+          .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
+          .bind(row.id)
+          .first();
+        if (refreshed) activeRow = refreshed;
+      }
+    } catch {}
+  }
+
+  const virtualAccount = activeRow.virtual_account_number
     ? {
-        accountNumber: row.virtual_account_number,
-        bankName: row.virtual_bank_name || 'Wiredan-Vault',
-        accountName: row.virtual_account_name || row.full_name || '',
-        accountHolderName: row.virtual_account_name || row.full_name || '',
+        accountNumber: activeRow.virtual_account_number,
+        bankName: activeRow.virtual_bank_name || 'Wiredan-Vault',
+        accountName: activeRow.virtual_account_name || activeRow.full_name || '',
+        accountHolderName: activeRow.virtual_account_name || activeRow.full_name || '',
       }
     : null;
 
   return jsonResponse({
     success: true,
-    userId: row.uuid || row.id,
-    balance: Number(row.balance) || 0,
+    userId: activeRow.uuid || activeRow.id,
+    balance: Number(activeRow.balance) || 0,
+    current_balance: Number(activeRow.balance) || 0,
     virtualAccount,
+  });
+}
+
+async function handleWalletSpend(request, env) {
+  if (!env?.DB) {
+    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
+  }
+
+  if (request.method !== 'POST') {
+    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const uid = String(
+    body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
+  ).trim();
+  const amount = Number(body?.amount);
+  const reference = String(body?.reference || `SPEND-${crypto.randomUUID()}`).trim();
+  const description = String(body?.description || body?.reason || 'Fiat wallet spend').trim();
+
+  if (!uid) {
+    return jsonResponse({ success: false, error: 'userId is required.' }, 400);
+  }
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return jsonResponse({ success: false, error: 'Valid positive amount is required.' }, 400);
+  }
+
+  const existingLedger = await env.DB
+    .prepare('SELECT id, balance_after FROM wallet_ledger WHERE reference = ? LIMIT 1')
+    .bind(reference)
+    .first();
+
+  if (existingLedger) {
+    const userRow = await env.DB
+      .prepare('SELECT id, uuid, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+      .bind(uid, uid)
+      .first();
+    const bal = Number(userRow?.balance ?? existingLedger.balance_after ?? 0);
+    return jsonResponse({
+      success: true,
+      idempotent: true,
+      reference,
+      balance: bal,
+      current_balance: bal,
+    });
+  }
+
+  const userRow = await env.DB
+    .prepare('SELECT id, uuid, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+    .bind(uid, uid)
+    .first();
+
+  if (!userRow) {
+    return jsonResponse({ success: false, error: 'User account not found.' }, 404);
+  }
+
+  const beforeBal = Number(userRow.balance) || 0;
+  if (beforeBal < amount) {
+    return jsonResponse(
+      {
+        success: false,
+        error: 'Insufficient fiat wallet balance.',
+        balance: beforeBal,
+        current_balance: beforeBal,
+      },
+      400
+    );
+  }
+
+  const afterBal = Number((beforeBal - amount).toFixed(2));
+  const ledgerId = crypto.randomUUID();
+  const ledgerUserId = userRow.uuid || userRow.id;
+
+  const updateRes = await env.DB
+    .prepare(
+      `UPDATE users
+       SET balance = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND balance >= ?`
+    )
+    .bind(afterBal, userRow.id, amount)
+    .run();
+
+  const changes = Number(updateRes?.meta?.changes ?? 0);
+  if (changes === 0) {
+    const latest = await env.DB
+      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+      .bind(userRow.id)
+      .first();
+    const latestBal = Number(latest?.balance) || 0;
+    return jsonResponse(
+      {
+        success: false,
+        error: 'Insufficient fiat wallet balance.',
+        balance: latestBal,
+        current_balance: latestBal,
+      },
+      400
+    );
+  }
+
+  await env.DB
+    .prepare(
+      `INSERT INTO wallet_ledger (
+        id, user_id, entry_type, amount, balance_before, balance_after, reference, description
+      ) VALUES (?, ?, 'debit', ?, ?, ?, ?, ?)`
+    )
+    .bind(ledgerId, ledgerUserId, amount, beforeBal, afterBal, reference, description)
+    .run();
+
+  return jsonResponse({
+    success: true,
+    reference,
+    amount,
+    balance_before: beforeBal,
+    balance: afterBal,
+    current_balance: afterBal,
   });
 }
 
@@ -869,6 +1080,14 @@ async function handleWalletLedger(request, env) {
 }
 
 export default {
+  async scheduled(_event, env, ctx) {
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(runWalletSync(env));
+    } else {
+      await runWalletSync(env);
+    }
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
 
@@ -892,6 +1111,17 @@ export default {
       } catch (err) {
         return jsonResponse(
           { success: false, error: err?.message || 'Failed to load wallet.' },
+          500
+        );
+      }
+    }
+
+    if (url.pathname === '/api/wallet/spend' || url.pathname === '/api/wallet/debit') {
+      try {
+        return await handleWalletSpend(request, env);
+      } catch (err) {
+        return jsonResponse(
+          { success: false, error: err?.message || 'Failed to debit wallet.' },
           500
         );
       }
@@ -953,6 +1183,41 @@ export default {
     }
 
     if (url.pathname === '/api/wallet/sync') {
+      if (request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const userId = String(
+          body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
+        ).trim();
+        const email = String(body?.email || '').trim().toLowerCase();
+
+        const authHeader = request.headers.get('Authorization') || '';
+        const hasCronSecret =
+          Boolean(env?.CRON_SECRET) && authHeader === `Bearer ${env.CRON_SECRET}`;
+
+        if (!hasCronSecret && !userId && !email) {
+          return new Response(JSON.stringify({ ok: false, success: false, error: 'Unauthorized' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+
+        try {
+          const summary = await runWalletSync(env, { userId, email });
+          return new Response(JSON.stringify(summary), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        } catch (err) {
+          return new Response(
+            JSON.stringify({ ok: false, success: false, error: err?.message || 'Wallet sync failed.' }),
+            {
+              status: 500,
+              headers: { 'Content-Type': 'application/json' },
+            }
+          );
+        }
+      }
+
       const authHeader = request.headers.get('Authorization') || '';
       if (!env?.CRON_SECRET || authHeader !== `Bearer ${env.CRON_SECRET}`) {
         return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
