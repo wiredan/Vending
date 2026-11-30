@@ -238,16 +238,19 @@ export default function UserVendingHub() {
             return;
         }
         const userVa = extractUserVirtualAccount(user);
-        const cachedVa = vendingCache.get('va', null, rawUserId);
+        const hasExplicitNullVa =
+            user &&
+            typeof user === 'object' &&
+            ('virtualAccount' in user || 'virtual_account_number' in user) &&
+            !userVa;
+        const cachedVa = hasExplicitNullVa ? null : vendingCache.get('va', null, rawUserId);
         const resolvedVa = userVa || cachedVa || null;
         setVirtualAccount(resolvedVa);
-        if (resolvedVa) {
-            vendingCache.set('va', resolvedVa, rawUserId);
-        }
+        vendingCache.set('va', resolvedVa, rawUserId);
 
         const cachedBal = Number(vendingCache.get('balance', 0, rawUserId));
         const userBal = user?.balance !== undefined ? Number(user.balance) : NaN;
-        if (Number.isFinite(userBal) && userBal > 0) {
+        if (Number.isFinite(userBal) && userBal >= 0) {
             setWalletBalance(userBal);
         } else if (Number.isFinite(cachedBal)) {
             setWalletBalance(cachedBal);
@@ -274,7 +277,7 @@ export default function UserVendingHub() {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
         try {
-            const res = await fetchWithTimeout(`/api/user/wallet?userId=${encodeURIComponent(uid)}`, { headers: apiHeaders(false) }, FAST_REQUEST_TIMEOUT_MS);
+            const res = await fetchWithTimeout(`/api/wallet/balance?userId=${encodeURIComponent(uid)}`, { headers: apiHeaders(false) }, FAST_REQUEST_TIMEOUT_MS);
             const data = await res.json().catch(() => null);
             if (!data?.success) return;
             const next = Number(data.balance);
@@ -282,10 +285,9 @@ export default function UserVendingHub() {
                 setWalletBalance(next);
                 vendingCache.set('balance', next, rawUserId);
             }
-            if (data.virtualAccount) {
-                setVirtualAccount(data.virtualAccount);
-                vendingCache.set('va', data.virtualAccount, rawUserId);
-            }
+            const nextVa = data.virtualAccount || null;
+            setVirtualAccount(nextVa);
+            vendingCache.set('va', nextVa, rawUserId);
         } catch (err) {
             console.error('fetchWalletAndAccount error:', err);
         }
@@ -424,7 +426,7 @@ export default function UserVendingHub() {
                     accountType: idType
                 })
             })).json().catch(() => ({}));
-            if (data.success) {
+            if (data.success && data.accountNumber) {
                 const va = {
                     accountNumber: data.accountNumber,
                     bankName: data.bankName || 'Paystack-Titan',
@@ -442,6 +444,10 @@ export default function UserVendingHub() {
                     });
                 }
                 setShowModal(false);
+                fetchWalletAndAccount();
+            } else if (data.pending) {
+                setShowModal(false);
+                setVendingStatus(hideVendor(data.error) || 'Paystack-Titan virtual account is awaiting provisioning and will appear automatically once assigned.');
                 fetchWalletAndAccount();
             } else {
                 alert(hideVendor(data.error) || 'Failed');
