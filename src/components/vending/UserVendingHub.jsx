@@ -1,87 +1,838 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { FiCreditCard, FiCopy, FiCheck } from 'react-icons/fi';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { FiSmartphone, FiSun, FiMoon, FiZap, FiLayers, FiArrowLeft, FiAward, FiLogOut, FiShield } from 'react-icons/fi';
+import VendingWalletCard from './VendingWalletCard';
+import VendingFormTab from './VendingFormTab';
+import VendingModalKYC from './VendingModalKYC';
+import { vendingCache } from '../../utils/vendingCache';
 
-export default function VendingWalletCard({
-    cardBg,
-    innerCardBg,
-    textSub,
-    isWhite,
-    walletBalance,
-    virtualAccount,
-    onOpenModal
-}) {
-    const [copiedAccount, setCopiedAccount] = useState(false);
-    const copyTimerRef = useRef(null);
+const NETWORKS = [
+    {
+        id: 'mtn',
+        name: 'MTN',
+        color: 'bg-amber-400 text-slate-950',
+        border: 'border-amber-300',
+        types: [
+            { id: 'gifting', label: 'Gifting', available: true },
+            { id: 'share', label: 'Data Share', available: true },
+            { id: 'sme', label: 'SME', available: false, reason: 'Not available' }
+        ]
+    },
+    {
+        id: 'glo',
+        name: 'GLO',
+        color: 'bg-emerald-600 text-white',
+        border: 'border-emerald-500',
+        types: [
+            { id: 'cg', label: 'Corporate CG', available: true },
+            { id: 'data', label: 'Standard Data', available: true }
+        ]
+    },
+    {
+        id: 'airtel',
+        name: 'Airtel',
+        color: 'bg-rose-600 text-white',
+        border: 'border-rose-500',
+        types: [
+            { id: 'gifting', label: 'Gifting', available: true },
+            { id: 'cg', label: 'Corporate CG', available: true }
+        ]
+    },
+    {
+        id: '9mobile',
+        name: '9mobile',
+        color: 'bg-teal-700 text-white',
+        border: 'border-teal-500',
+        types: [
+            { id: 'cg', label: 'Corporate CG', available: true },
+            { id: 'data', label: 'Standard Data', available: true }
+        ]
+    }
+];
+
+const FAST_REQUEST_TIMEOUT_MS = 3500;
+const CATALOG_REQUEST_TIMEOUT_MS = 10_000;
+const CATALOG_CACHE_TTL_MS = 60_000;
+
+function getNetworkRouteStatus(networkId, dataType) {
+    const net = NETWORKS.find(n => n.id === networkId) || NETWORKS[0];
+    const match = (net.types || []).find(t => t.id === dataType);
+    if (!match) return { available: true, reason: '' };
+    const available = match.available !== false;
+    return { available, reason: available ? '' : (match.reason || 'Not available') };
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = FAST_REQUEST_TIMEOUT_MS) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        return await fetch(url, {
+            ...options,
+            ...(controller ? { signal: controller.signal } : {})
+        });
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+const hideVendor = (m) => String(m || '').replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway').replace(/\s+/g, ' ').trim();
+const readStored = (k) => { try { return JSON.parse(localStorage.getItem('agritrade_user'))?.[k] || ''; } catch { return ''; } };
+const resolveUserId = (u) => String(u?.uuid || u?.id || readStored('uuid') || readStored('id') || localStorage.getItem('userId') || 'guest').trim();
+const resolveUserEmail = (u) => String(u?.email || readStored('email') || localStorage.getItem('userEmail') || '').trim();
+const splitName = (u) => {
+    const p = String(u?.full_name || u?.name || '').trim().split(/\s+/).filter(Boolean);
+    return {
+        first: String(u?.first_name || p[0] || '').trim(),
+        last: String(u?.last_name || p.slice(1).join(' ') || '').trim()
+    };
+};
+
+function extractUserVirtualAccount(u) {
+    if (!u || typeof u !== 'object') return null;
+    if (u.virtualAccount && (u.virtualAccount.accountNumber || u.virtualAccount.account_number)) {
+        const acct = String(u.virtualAccount.accountNumber || u.virtualAccount.account_number).trim();
+        const name = u.virtualAccount.accountName || u.virtualAccount.accountHolderName || u.full_name || '';
+        return {
+            ...u.virtualAccount,
+            accountNumber: acct,
+            bankName: u.virtualAccount.bankName || u.virtual_bank_name || 'Paystack-Titan',
+            accountName: name,
+            accountHolderName: u.virtualAccount.accountHolderName || name,
+        };
+    }
+    if (u.virtual_account_number) {
+        const acct = String(u.virtual_account_number).trim();
+        const name = u.virtual_account_name || u.full_name || '';
+        return {
+            accountNumber: acct,
+            bankName: u.virtual_bank_name || 'Paystack-Titan',
+            accountName: name,
+            accountHolderName: name,
+        };
+    }
+    return null;
+}
+
+function normPkg(pkg, i) {
+    const name = hideVendor(String(pkg?.name || pkg?.plan_name || pkg?.title || '').replace(/=\s*₦?\d[\d,]*(?:\.\d+)?/gi, '').trim());
+    const productCode = String(pkg?.productCode || pkg?.product_code || pkg?.plan_code || pkg?.variation_code || pkg?.code || pkg?.id || name || `pkg-${i}`).trim();
+    const rawPrice = Number(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? NaN);
+    return {
+        ...pkg,
+        productCode,
+        name: name || productCode,
+        ...(Number.isFinite(rawPrice) && rawPrice > 0 ? { retailPrice: rawPrice } : {})
+    };
+}
+
+function readPersistedRoutePackages(network, dataType) {
+    const stored = vendingCache.get(`pkgs_${network}_${dataType}`, null, 'shared_catalog');
+    return Array.isArray(stored) && stored.length > 0 ? stored.map(normPkg) : [];
+}
+
+function writePersistedRoutePackages(network, dataType, items) {
+    if (Array.isArray(items) && items.length > 0) {
+        vendingCache.set(`pkgs_${network}_${dataType}`, items, 'shared_catalog');
+    }
+}
+
+function findAnyCachedNetworkPackages(network, memoryCache) {
+    const net = NETWORKS.find(n => n.id === network);
+    const candidateTypes = [
+        'all',
+        ...((net?.types || []).filter(t => t.available !== false).map(t => t.id)),
+        'data',
+        'gifting',
+        'cg',
+        'share'
+    ];
+    for (const typeId of candidateTypes) {
+        const mem = memoryCache?.current?.get(`${network}::${typeId}`)?.items;
+        if (Array.isArray(mem) && mem.length > 0) {
+            return mem.map(normPkg);
+        }
+        const persisted = readPersistedRoutePackages(network, typeId);
+        if (persisted.length > 0) {
+            return persisted;
+        }
+    }
+    return [];
+}
+
+async function requestPackagesEndpoint(network, dataType) {
+    try {
+        const res = await fetchWithTimeout(
+            `/api/packages?network=${encodeURIComponent(network)}&type=${encodeURIComponent(dataType)}`,
+            {},
+            CATALOG_REQUEST_TIMEOUT_MS
+        );
+        const payload = await res.json().catch(() => []);
+        if (!res.ok) return null;
+        const list = Array.isArray(payload) ? payload : (Array.isArray(payload?.packages) ? payload.packages : []);
+        return list.map(normPkg);
+    } catch {
+        return null;
+    }
+}
+
+async function fetchNetworkPackages(network, dataType, memoryCache) {
+    if (!getNetworkRouteStatus(network, dataType).available) return [];
+    const primary = await requestPackagesEndpoint(network, dataType);
+    if (Array.isArray(primary) && primary.length > 0) {
+        return primary;
+    }
+    if (String(dataType || '').toLowerCase() !== 'all') {
+        const fallbackAll = await requestPackagesEndpoint(network, 'all');
+        if (Array.isArray(fallbackAll) && fallbackAll.length > 0) {
+            return fallbackAll;
+        }
+    }
+    const sameNetCached = findAnyCachedNetworkPackages(network, memoryCache);
+    if (sameNetCached.length > 0) {
+        return sameNetCached;
+    }
+    return Array.isArray(primary) ? primary : [];
+}
+
+export default function UserVendingHub() {
+    const { user, token: authToken, loading: authLoading, logout, updateUser } = useAuth();
+    const navigate = useNavigate();
+    const rawUserId = useMemo(() => resolveUserId(user), [user]);
+    const names = useMemo(() => splitName(user), [user]);
+    const routeCatalogCacheRef = useRef(new Map());
+
+    const [packages, setPackages] = useState([]);
+    const [loadingCatalog, setLoadingCatalog] = useState(true);
+    const [isBooting, setIsBooting] = useState(false);
+    const [activeTab, setActiveTab] = useState(() => vendingCache.get('tab', 'data', rawUserId));
+    const [selectedNetwork, setSelectedNetwork] = useState(() => vendingCache.get('network', 'mtn', rawUserId));
+    const [selectedDataType, setSelectedDataType] = useState(() => vendingCache.get('datatype', 'gifting', rawUserId));
+    const [voucherType, setVoucherType] = useState(() => vendingCache.get('vouchertype', 'airtime', rawUserId));
+    const [theme, setTheme] = useState(() => vendingCache.get('theme', 'white', rawUserId));
+    const [walletBalance, setWalletBalance] = useState(() => {
+        if (user?.balance !== undefined && Number.isFinite(Number(user.balance))) return Number(user.balance);
+        const cached = Number(vendingCache.get('balance', 0, rawUserId));
+        return Number.isFinite(cached) ? cached : 0;
+    });
+    const [virtualAccount, setVirtualAccount] = useState(() => {
+        return extractUserVirtualAccount(user) || vendingCache.get('va', null, rawUserId);
+    });
+    const [showModal, setShowModal] = useState(false);
+    const [idType, setIdType] = useState('standard');
+    const [selectedPackage, setSelectedPackage] = useState('');
+    const [selectedVoucherPackage, setSelectedVoucherPackage] = useState('');
+    const [voucherQuantity, setVoucherQuantity] = useState(1);
+    const [airtimeAmount, setAirtimeAmount] = useState('');
+    const [recipientPhone, setRecipientPhone] = useState('');
+    const [vendingStatus, setVendingStatus] = useState('');
+    const [voucherReceipt, setVoucherReceipt] = useState(null);
+    const [voucherListReceipts, setVoucherListReceipts] = useState([]);
+
+    const isAdminUser = user?.email === 'mtlhumaid@gmail.com' || user?.role === 'admin' || Number(user?.is_admin) === 1;
 
     useEffect(() => {
-        return () => {
-            if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        if (!rawUserId || rawUserId === 'guest') {
+            setWalletBalance(0);
+            setVirtualAccount(null);
+            return;
+        }
+        const userVa = extractUserVirtualAccount(user);
+        const cachedVa = vendingCache.get('va', null, rawUserId);
+        const resolvedVa = userVa || cachedVa || null;
+        setVirtualAccount(resolvedVa);
+        if (resolvedVa) {
+            vendingCache.set('va', resolvedVa, rawUserId);
+        }
+
+        const cachedBal = Number(vendingCache.get('balance', 0, rawUserId));
+        const userBal = user?.balance !== undefined ? Number(user.balance) : NaN;
+        if (Number.isFinite(userBal) && userBal > 0) {
+            setWalletBalance(userBal);
+        } else if (Number.isFinite(cachedBal)) {
+            setWalletBalance(cachedBal);
+        }
+    }, [rawUserId, user]);
+
+    useEffect(() => {
+        if (activeTab === 'airtime') {
+            setSelectedPackage('');
+        }
+    }, [activeTab]);
+
+    const apiHeaders = useCallback((withJson = false) => {
+        const token = authToken || localStorage.getItem('agritrade_token') || localStorage.getItem('token') || '';
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        return {
+            ...(withJson ? { 'Content-Type': 'application/json' } : {}),
+            ...(uid ? { 'X-User-Id': uid } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
         };
-    }, []);
+    }, [authToken, user]);
 
-    const resolvedAccountNumber = String(
-        virtualAccount?.accountNumber || virtualAccount?.account_number || ''
-    ).trim();
+    const fetchWalletAndAccount = useCallback(async () => {
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        if (!uid) return;
+        try {
+            const res = await fetchWithTimeout(`/api/user/wallet?userId=${encodeURIComponent(uid)}`, { headers: apiHeaders(false) }, FAST_REQUEST_TIMEOUT_MS);
+            const data = await res.json().catch(() => null);
+            if (!data?.success) return;
+            const next = Number(data.balance);
+            if (Number.isFinite(next)) {
+                setWalletBalance(next);
+                vendingCache.set('balance', next, rawUserId);
+            }
+            if (data.virtualAccount) {
+                setVirtualAccount(data.virtualAccount);
+                vendingCache.set('va', data.virtualAccount, rawUserId);
+            }
+        } catch (err) {
+            console.error('fetchWalletAndAccount error:', err);
+        }
+    }, [user, apiHeaders, rawUserId]);
 
-    const copyAccount = () => {
-        if (!resolvedAccountNumber) return;
-        navigator.clipboard?.writeText(resolvedAccountNumber).catch(() => {});
-        setCopiedAccount(true);
-        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => setCopiedAccount(false), 2000);
+    useEffect(() => {
+        if (authLoading) return;
+        let cancelled = false;
+        const cacheKey = `${selectedNetwork}::${selectedDataType}`;
+        const cachedEntry = routeCatalogCacheRef.current.get(cacheKey);
+        const persistedItems = !Array.isArray(cachedEntry?.items) || cachedEntry.items.length === 0
+            ? readPersistedRoutePackages(selectedNetwork, selectedDataType)
+            : [];
+        const sameNetFallbackItems = (!Array.isArray(cachedEntry?.items) || cachedEntry.items.length === 0) && persistedItems.length === 0
+            ? findAnyCachedNetworkPackages(selectedNetwork, routeCatalogCacheRef)
+            : [];
+        const initialItems = Array.isArray(cachedEntry?.items) && cachedEntry.items.length > 0
+            ? cachedEntry.items
+            : (persistedItems.length > 0 ? persistedItems : sameNetFallbackItems);
+        const hasCachedItems = initialItems.length > 0;
+        const hasFreshCache = cachedEntry && (Date.now() - cachedEntry.ts) < CATALOG_CACHE_TTL_MS;
+
+        if (hasCachedItems) {
+            if (!cachedEntry?.items?.length && persistedItems.length > 0) {
+                routeCatalogCacheRef.current.set(cacheKey, { items: persistedItems, ts: 0 });
+            }
+            setPackages(initialItems);
+            setSelectedPackage(prev => (prev && initialItems.some(p => p.productCode === prev || p.name === prev) ? prev : ''));
+            setLoadingCatalog(false);
+        } else if (!getNetworkRouteStatus(selectedNetwork, selectedDataType).available) {
+            setPackages([]);
+            setSelectedPackage('');
+            setLoadingCatalog(false);
+        } else {
+            setLoadingCatalog(true);
+        }
+
+        if (hasFreshCache) {
+            setLoadingCatalog(false);
+            setIsBooting(false);
+            return () => { cancelled = true; };
+        }
+
+        (async () => {
+            try {
+                const resolvedPkgs = await fetchNetworkPackages(selectedNetwork, selectedDataType, routeCatalogCacheRef);
+                if (!cancelled && Array.isArray(resolvedPkgs)) {
+                    const nextList = resolvedPkgs.length > 0 || !hasCachedItems ? resolvedPkgs : initialItems;
+                    if (resolvedPkgs.length > 0) {
+                        routeCatalogCacheRef.current.set(cacheKey, { items: resolvedPkgs, ts: Date.now() });
+                        writePersistedRoutePackages(selectedNetwork, selectedDataType, resolvedPkgs);
+                    }
+                    setPackages(nextList);
+                    setSelectedPackage(prev => (prev && nextList.some(p => p.productCode === prev || p.name === prev) ? prev : ''));
+                }
+            } catch (err) {
+                console.error('Catalog load error:', err);
+            } finally {
+                if (!cancelled) {
+                    setLoadingCatalog(false);
+                    setIsBooting(false);
+                }
+            }
+        })();
+
+        return () => { cancelled = true; };
+    }, [authLoading, selectedNetwork, selectedDataType]);
+
+    useEffect(() => {
+        if (authLoading) return;
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        if (!uid) return;
+        let cancelled = false;
+        const email = resolveUserEmail(user);
+
+        (async () => {
+            try {
+                const syncData = await fetchWithTimeout('/api/wallet/sync', {
+                    method: 'POST',
+                    headers: apiHeaders(true),
+                    body: JSON.stringify({ user_id: uid, userId: uid, email: email || undefined })
+                }, FAST_REQUEST_TIMEOUT_MS).then(r => r.json().catch(() => null)).catch(() => null);
+
+                if (!cancelled) {
+                    if (syncData?.success) {
+                        const updated = Number(syncData.current_balance);
+                        if (Number.isFinite(updated)) {
+                            setWalletBalance(prev => {
+                                if (syncData.synced_new_deposits > 0) {
+                                    const delta = Math.max(0, updated - Number(prev || 0));
+                                    setVendingStatus(delta > 0 ? `✅ Successfully synced ₦${delta.toLocaleString()} deposit from bank transfer!` : `✅ Synced ${syncData.synced_new_deposits} new deposit(s) from bank transfer!`);
+                                }
+                                return updated;
+                            });
+                            vendingCache.set('balance', updated, rawUserId);
+                        }
+                    }
+                    fetchWalletAndAccount();
+                }
+            } catch (err) {
+                console.error('Wallet sync error:', err);
+            }
+        })();
+
+        return () => { cancelled = true; };
+    }, [authLoading, user, rawUserId, apiHeaders, fetchWalletAndAccount]);
+
+    useEffect(() => {
+        vendingCache.set('tab', activeTab, rawUserId);
+        vendingCache.set('network', selectedNetwork, rawUserId);
+        vendingCache.set('datatype', selectedDataType, rawUserId);
+        vendingCache.set('vouchertype', voucherType, rawUserId);
+        vendingCache.set('theme', theme, rawUserId);
+    }, [activeTab, selectedNetwork, selectedDataType, voucherType, theme, rawUserId]);
+
+    useEffect(() => {
+        const net = NETWORKS.find(n => n.id === selectedNetwork);
+        if (net?.types && !net.types.some(t => t.id === selectedDataType)) setSelectedDataType(net.types[0].id);
+    }, [selectedNetwork, selectedDataType]);
+
+    const handleGenerateVirtualAccount = async (e) => {
+        e.preventDefault();
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        const email = resolveUserEmail(user);
+        try {
+            const fullName = `${names.first} ${names.last}`.trim();
+            const data = await (await fetch('/api/virtual-account', {
+                method: 'POST',
+                headers: apiHeaders(true),
+                body: JSON.stringify({
+                    userId: uid || email || undefined,
+                    email: email || undefined,
+                    firstName: names.first || undefined,
+                    lastName: names.last || undefined,
+                    phone: user?.phone || undefined,
+                    accountType: idType
+                })
+            })).json().catch(() => ({}));
+            if (data.success) {
+                const va = {
+                    accountNumber: data.accountNumber,
+                    bankName: data.bankName || 'Paystack-Titan',
+                    accountName: data.accountName || fullName,
+                    accountHolderName: data.accountHolderName || fullName
+                };
+                setVirtualAccount(va);
+                vendingCache.set('va', va, rawUserId);
+                if (typeof updateUser === 'function') {
+                    updateUser({
+                        virtualAccount: va,
+                        virtual_account_number: va.accountNumber,
+                        virtual_bank_name: va.bankName,
+                        virtual_account_name: va.accountName,
+                    });
+                }
+                setShowModal(false);
+                fetchWalletAndAccount();
+            } else {
+                alert(hideVendor(data.error) || 'Failed');
+            }
+        } catch {
+            alert('Network error');
+        }
     };
 
-    const rawBal = Number(walletBalance);
-    const displayBalance = Number.isFinite(rawBal) ? rawBal : 0;
-    const holderName = virtualAccount?.accountHolderName || virtualAccount?.accountName || virtualAccount?.account_name || '';
-    const bankName = virtualAccount?.bankName || virtualAccount?.bank_name || 'Paystack-Titan';
+    const handlePurchase = async (e) => {
+        e.preventDefault();
+        const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
+        if (activeTab === 'data' && !routeStatus.available) return alert(routeStatus.reason || 'Not available');
+        if (activeTab === 'data' && !selectedPackage) return alert('Select data package.');
+        if (activeTab === 'airtime' && Number(airtimeAmount || 0) < 50) return alert('Min airtime is ₦50.');
+        if (activeTab === 'voucher' && !selectedVoucherPackage && Number(airtimeAmount || 0) < 100) return alert('Select a voucher denomination or enter a valid amount.');
+        if (activeTab !== 'voucher' && !recipientPhone) return alert('Enter recipient phone.');
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        setVendingStatus('Processing transaction with fulfillment gateway...');
+        setVoucherReceipt(null);
+        setVoucherListReceipts([]);
 
-    return (
-        <div className={`${cardBg} border rounded-3xl p-5 flex flex-col justify-between shadow-xl space-y-5`}>
-            <div>
-                <div className="flex items-center justify-between mb-1">
-                    <span className={`text-[10px] font-bold uppercase tracking-wider ${textSub}`}>Vending Fiat Wallet</span>
-                    <FiCreditCard className="text-amber-500" />
-                </div>
-                <div className="text-2xl font-black text-emerald-500 font-mono">
-                    ₦{displayBalance.toLocaleString()}
+        const pkg = activeTab === 'data'
+            ? packages.find(p => p.productCode === selectedPackage || p.name === selectedPackage)
+            : null;
+        const isVoucherTab = activeTab === 'voucher';
+        let pCode = '';
+        let pAmount = 0;
+        let pRetailPrice;
+        let pType = activeTab;
+        let pName = '';
+        let pDataType = isVoucherTab ? 'airtime' : selectedDataType;
+
+        if (activeTab === 'data') {
+            pCode = pkg?.productCode || selectedPackage;
+            pRetailPrice = Number.isFinite(Number(pkg?.retailPrice)) && Number(pkg?.retailPrice) > 0 ? Number(pkg.retailPrice) : undefined;
+            pAmount = Number(pkg?.retailPrice ?? 0);
+            pName = pkg?.name || '';
+            pDataType = pkg?.dataType || selectedDataType;
+        } else if (activeTab === 'airtime') {
+            pAmount = Number(airtimeAmount);
+            pRetailPrice = Number(airtimeAmount);
+            pDataType = 'airtime';
+        } else {
+            pType = 'airtime';
+            pCode = selectedVoucherPackage && selectedVoucherPackage !== 'custom' ? selectedVoucherPackage : '';
+            pAmount = selectedVoucherPackage && selectedVoucherPackage !== 'custom'
+                ? Number(selectedVoucherPackage.split('-')[1] || 100)
+                : Number(airtimeAmount);
+            pRetailPrice = pAmount;
+        }
+
+        try {
+            const result = await (await fetch('/api/vending/purchase', {
+                method: 'POST',
+                headers: apiHeaders(true),
+                body: JSON.stringify({
+                    type: pType,
+                    network: selectedNetwork,
+                    productCode: pCode,
+                    planName: pName,
+                    amount: pAmount,
+                    retailPrice: pRetailPrice,
+                    phone: recipientPhone || user?.phone || '08030000000',
+                    userId: uid,
+                    isVoucher: isVoucherTab,
+                    quantity: voucherQuantity,
+                    dataType: pDataType
+                })
+            })).json().catch(() => ({}));
+
+            if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
+                const fallbackMsg = activeTab === 'airtime'
+                    ? `Airtime Top-up of ₦${pAmount?.toLocaleString()} to ${recipientPhone || user?.phone} was completed successfully.`
+                    : activeTab === 'data'
+                        ? `Data bundle subscription successfully delivered to ${recipientPhone || user?.phone}.`
+                        : `Successfully generated ${voucherQuantity} Airtime E-PIN Voucher Slip(s)!`;
+                setVendingStatus(`✅ Success: ${hideVendor(result.message) || fallbackMsg}`);
+                if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
+                    const nextBal = Number(result.newBalance);
+                    setWalletBalance(nextBal);
+                    vendingCache.set('balance', nextBal, rawUserId);
+                }
+                fetchWalletAndAccount();
+                if (result.vouchers) setVoucherListReceipts(result.vouchers);
+                else if (result.voucher) setVoucherReceipt(result.voucher);
+            } else {
+                setVendingStatus(`❌ Failed: ${hideVendor(result.error || result.message) || 'Transaction could not be completed.'}`);
+            }
+        } catch {
+            setVendingStatus('❌ Network error communicating with fulfillment node.');
+        }
+    };
+
+    const filteredPackages = useMemo(() => packages.map(normPkg), [packages]);
+    const voucherDenominations = useMemo(
+        () => [100, 200, 500, 1000].map(amt => ({ productCode: `${selectedNetwork}-${amt}`, name: `${selectedNetwork.toUpperCase()} ₦${amt} PIN` })),
+        [selectedNetwork]
+    );
+    const currentNet = useMemo(() => NETWORKS.find(n => n.id === selectedNetwork) || NETWORKS[0], [selectedNetwork]);
+    const currentRouteStatus = useMemo(() => getNetworkRouteStatus(selectedNetwork, selectedDataType), [selectedNetwork, selectedDataType]);
+    const isW = theme === 'white';
+    const ui = useMemo(() => ({
+        bg: isW
+            ? 'bg-gradient-to-b from-slate-50 via-white to-amber-50/40 text-slate-900 ring-1 ring-slate-200/80 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.08)]'
+            : 'bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white ring-1 ring-slate-800/90 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.75)]',
+        border: isW ? 'border-slate-200/80' : 'border-slate-800/80',
+        card: isW
+            ? 'bg-white/95 backdrop-blur-xl border-slate-200/80 shadow-[0_8px_30px_-10px_rgba(15,23,42,0.06)]'
+            : 'bg-slate-900/90 backdrop-blur-xl border-slate-800/80 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.6)]',
+        inner: isW ? 'bg-slate-50/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/80',
+        sub: isW ? 'text-slate-600' : 'text-slate-400',
+        input: isW
+            ? 'bg-white border-slate-300 text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
+            : 'bg-slate-950 border-slate-800 text-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20',
+        tab: isW ? 'bg-slate-100/90 border-slate-200/90' : 'bg-slate-950/90 border-slate-800'
+    }), [isW]);
+
+    if (isBooting) {
+        return (
+            <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center ${ui.bg} rounded-3xl border ${ui.border}`}>
+                <div className="text-center space-y-3">
+                    <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Secure Vending Node...</p>
                 </div>
             </div>
+        );
+    }
 
-            {resolvedAccountNumber ? (
-                <div className={`p-3.5 ${innerCardBg} border border-amber-500/20 rounded-2xl space-y-2`}>
-                    <span className="text-[10px] font-bold uppercase text-amber-500 block">Dedicated Funding Account</span>
-                    <div className="flex items-center justify-between">
-                        <span className="font-mono text-base font-black">{resolvedAccountNumber}</span>
-                        <button
-                            type="button"
-                            onClick={copyAccount}
-                            className="p-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 rounded-lg cursor-pointer"
-                        >
-                            {copiedAccount ? <FiCheck size={14} /> : <FiCopy size={14} />}
-                        </button>
-                    </div>
-                    <div className={`text-[11px] ${textSub}`}>{bankName}</div>
-                    {holderName && (
-                        <div className={`text-[10px] ${textSub} font-semibold truncate`}>{holderName}</div>
-                    )}
-                </div>
-            ) : (
-                <div className={`p-3.5 ${innerCardBg} border rounded-2xl text-center space-y-2`}>
-                    <p className={`text-[11px] ${textSub}`}>Generate an instant virtual bank account to fund your wallet.</p>
+    const isOk = vendingStatus.startsWith('✅');
+
+    return (
+        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-7 font-sans transition-colors duration-200 rounded-3xl ${ui.bg}`}>
+            <header className={`mb-6 pb-5 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                     <button
                         type="button"
-                        onClick={onOpenModal}
-                        className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase rounded-xl cursor-pointer transition-all"
+                        onClick={() => navigate(-1)}
+                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
+                            isW
+                                ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50'
+                                : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                        }`}
                     >
-                        Generate Account Number
+                        <FiArrowLeft size={15} />
+                        <span className="hidden sm:inline">Back</span>
+                    </button>
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                            <h1 className="text-lg sm:text-xl font-black tracking-tight text-amber-500 flex items-center gap-2">
+                                <span className={`p-1.5 rounded-lg border ${
+                                    isW ? 'bg-amber-50 border-amber-200/80 text-amber-600' : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+                                }`}>
+                                    <FiSmartphone size={16} />
+                                </span>
+                                Universal Vending &amp; Voucher Hub
+                            </h1>
+                            <span className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                                isW
+                                    ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80'
+                                    : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                            }`}>
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                Instant Fulfillment
+                            </span>
+                        </div>
+                        <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
+                            Multi-network airtime, SME/Gifting data bundles, and instant E-PIN voucher fulfillment.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                    {isAdminUser && (
+                        <button
+                            type="button"
+                            onClick={() => navigate('/vending-team')}
+                            className="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-xs transition-all cursor-pointer"
+                        >
+                            Team
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setTheme(isW ? 'dark' : 'white')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
+                            isW
+                                ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50'
+                                : 'bg-slate-900/90 border-slate-800 text-amber-400 hover:bg-slate-800'
+                        }`}
+                    >
+                        {isW ? <FiMoon size={14} /> : <FiSun size={14} />}
+                        <span className="hidden sm:inline">{isW ? 'Dark' : 'Light'}</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            logout();
+                            navigate('/login');
+                        }}
+                        className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                            isW
+                                ? 'bg-white border-slate-200/90 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/40'
+                                : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-950/20'
+                        }`}
+                        title="Sign Out"
+                    >
+                        <FiLogOut size={14} />
+                    </button>
+                </div>
+            </header>
+
+            <div className="space-y-3 mb-5">
+                <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${
+                    isW ? 'bg-slate-100/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/90'
+                }`}>
+                    {NETWORKS.map((n) => {
+                        const isSelected = selectedNetwork === n.id;
+                        return (
+                            <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => setSelectedNetwork(n.id)}
+                                className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-all whitespace-nowrap shrink-0 ${
+                                    isSelected
+                                        ? `${n.color} ${n.border} shadow-sm`
+                                        : (isW
+                                            ? 'bg-white/80 text-slate-700 border-transparent hover:bg-white hover:border-slate-200'
+                                            : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-900 hover:border-slate-800')
+                                }`}
+                            >
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-current opacity-80' : 'bg-amber-400'}`} />
+                                {n.name}
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {activeTab === 'data' && currentNet.types && (
+                    <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-2xl border ${
+                        isW ? 'bg-white/90 border-slate-200/80' : 'bg-slate-900/75 border-slate-800/85'
+                    }`}>
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
+                            <span className="text-[11px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0 pr-1">
+                                <FiLayers size={13} /> Channel:
+                            </span>
+                            {currentNet.types.map((t) => {
+                                const isRouteAvail = t.available !== false;
+                                const isActive = selectedDataType === t.id;
+                                return (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setSelectedDataType(t.id)}
+                                        className={`px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                            isActive
+                                                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-2xs'
+                                                : isRouteAvail
+                                                    ? (isW ? 'bg-slate-50 text-slate-700 border-slate-200/90 hover:border-amber-400/70 hover:bg-amber-50/50' : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:border-amber-500/40')
+                                                    : (isW ? 'bg-slate-100 text-slate-400 border-slate-200/70' : 'bg-slate-900/60 text-slate-500 border-slate-800/80')
+                                        }`}
+                                    >
+                                        <span>{t.label}</span>
+                                        {!isRouteAvail && (
+                                            <span className={`text-[9px] font-bold normal-case px-1.5 py-0.5 rounded-md ${
+                                                isW ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-800 text-slate-400'
+                                            }`}>
+                                                {t.reason || 'Not available'}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {activeTab === 'data' && !currentRouteStatus.available && (
+                <div className={`mb-5 px-4 py-3 rounded-2xl border text-xs font-medium flex items-center gap-2.5 ${
+                    isW ? 'bg-amber-50/90 border-amber-200/90 text-amber-900' : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+                }`}>
+                    <FiShield className="text-amber-500 shrink-0" size={15} />
+                    <span>
+                        <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
+                        {currentRouteStatus.reason || 'Not available'}
+                    </span>
+                </div>
+            )}
+
+            {vendingStatus && (
+                <div className={`mb-5 p-4 sm:p-5 rounded-2xl border flex items-start gap-3.5 transition-all ${
+                    isOk
+                        ? (isW ? 'bg-emerald-50/90 border-emerald-200/90 shadow-sm' : 'bg-emerald-950/35 border-emerald-500/35 shadow-lg')
+                        : (isW ? 'bg-amber-50/90 border-amber-200/90 shadow-sm' : 'bg-amber-950/35 border-amber-500/35 shadow-lg')
+                }`}>
+                    <div className={`p-2.5 rounded-xl shrink-0 ${
+                        isOk ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'
+                    }`}>
+                        {isOk ? <FiAward size={18} /> : <FiZap size={18} />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
+                                isOk
+                                    ? (isW ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/20 text-emerald-300')
+                                    : (isW ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                            }`}>
+                                {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
+                            </span>
+                        </div>
+                        <h4 className={`text-sm font-black mt-1 ${
+                            isOk ? (isW ? 'text-emerald-950' : 'text-emerald-200') : (isW ? 'text-amber-950' : 'text-amber-200')
+                        }`}>
+                            {isOk ? 'Transaction Completed Successfully' : 'Notice Alert'}
+                        </h4>
+                        <p className={`text-xs mt-1 leading-relaxed break-words ${
+                            isOk ? (isW ? 'text-emerald-800' : 'text-emerald-200/85') : (isW ? 'text-amber-800' : 'text-amber-200/85')
+                        }`}>
+                            {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setVendingStatus('')}
+                        className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                            isW ? 'text-slate-500 hover:bg-white/80 hover:text-slate-800' : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
+                        }`}
+                        title="Dismiss"
+                    >
+                        ✕
                     </button>
                 </div>
             )}
 
-            <div className={`pt-3 border-t ${isWhite ? 'border-slate-200' : 'border-slate-800/80'}`}>
-                <span className={`text-[10px] ${textSub} block`}>Transfer to your account to auto-credit wallet.</span>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-4">
+                    <VendingWalletCard
+                        cardBg={ui.card}
+                        innerCardBg={ui.inner}
+                        textSub={ui.sub}
+                        isWhite={isW}
+                        walletBalance={walletBalance}
+                        virtualAccount={virtualAccount}
+                        onOpenModal={() => setShowModal(true)}
+                    />
+                </div>
+                <div className="lg:col-span-8">
+                    <VendingFormTab
+                        cardBg={ui.card}
+                        innerCardBg={ui.inner}
+                        textSub={ui.sub}
+                        inputBg={ui.input}
+                        tabContainerBg={ui.tab}
+                        activeTab={activeTab}
+                        setActiveTab={setActiveTab}
+                        canPrintVouchers={true}
+                        selectedNetwork={selectedNetwork}
+                        selectedPackage={selectedPackage}
+                        setSelectedPackage={setSelectedPackage}
+                        loadingCatalog={loadingCatalog}
+                        filteredPackages={filteredPackages}
+                        airtimeAmount={airtimeAmount}
+                        setAirtimeAmount={setAirtimeAmount}
+                        voucherType={voucherType}
+                        setVoucherType={setVoucherType}
+                        setSelectedVoucherPackage={setSelectedVoucherPackage}
+                        selectedVoucherPackage={selectedVoucherPackage}
+                        voucherDenominations={voucherDenominations}
+                        voucherQuantity={voucherQuantity}
+                        setVoucherQuantity={setVoucherQuantity}
+                        recipientPhone={recipientPhone}
+                        setRecipientPhone={setRecipientPhone}
+                        handlePurchase={handlePurchase}
+                        vendingStatus={vendingStatus}
+                        voucherListReceipts={voucherListReceipts}
+                        voucherReceipt={voucherReceipt}
+                    />
+                </div>
             </div>
+
+            <VendingModalKYC
+                showModal={showModal}
+                onClose={() => setShowModal(false)}
+                isWhite={isW}
+                textSub={ui.sub}
+                tabContainerBg={ui.tab}
+                idType={idType}
+                setIdType={setIdType}
+                handleGenerateVirtualAccount={handleGenerateVirtualAccount}
+            />
         </div>
     );
 }
