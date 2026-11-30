@@ -4,6 +4,15 @@ import { GoogleLogin } from '@react-oauth/google';
 import { FiMail, FiLock, FiUser, FiPhone, FiSmartphone, FiShield } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 
+function normalizePhone(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('234') && digits.length >= 13) {
+    return `0${digits.slice(3, 13)}`;
+  }
+  return digits;
+}
+
 export default function AuthPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -47,12 +56,13 @@ export default function AuthPage() {
           virtualAccount = {
             accountNumber: vaData.accountNumber,
             bankName: vaData.bankName || 'Wiredan-Vault',
-            accountName: vaData.accountName || userFullName || userEmail || 'Wiredan User',
+            accountName: vaData.accountName || userFullName || userEmail || userPhone || 'Wiredan User',
             accountHolderName:
               vaData.accountHolderName ||
               vaData.accountName ||
               userFullName ||
               userEmail ||
+              userPhone ||
               'Wiredan User',
           };
         }
@@ -76,34 +86,67 @@ export default function AuthPage() {
     e.preventDefault();
     setErrorMsg('');
 
-    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPhone = normalizePhone(phone);
+    const rawEmail = String(email || '').trim().toLowerCase();
     const cleanPassword = String(password || '');
+    const cleanFullName = String(fullName || '').trim();
 
-    if (!cleanEmail || !cleanPassword) {
-      setErrorMsg('Enter both email and password.');
+    if (!cleanPassword) {
+      setErrorMsg('Enter a password.');
       return;
     }
 
-    if (mode === 'register' && cleanPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (mode === 'register') {
+      if (!rawEmail && (!cleanPhone || cleanPhone.length < 7)) {
+        setErrorMsg('Enter an email address or a valid phone number.');
+        return;
+      }
+      if (rawEmail && !rawEmail.includes('@')) {
+        setErrorMsg('Enter a valid email address or leave it blank.');
+        return;
+      }
+      if (cleanPassword.length < 6) {
+        setErrorMsg('Password must be at least 6 characters.');
+        return;
+      }
+    } else if (!rawEmail && (!cleanPhone || cleanPhone.length < 7)) {
+      setErrorMsg('Enter your email address or phone number.');
       return;
     }
+
+    const effectiveEmail =
+      rawEmail || (cleanPhone ? `${cleanPhone}@phone.wiredan.local` : '');
 
     setSubmitting(true);
     try {
       const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const isPhoneOnlyRegistration = mode === 'register' && !rawEmail && Boolean(cleanPhone);
+
       const bodyPayload =
         mode === 'register'
-          ? {
-              email: cleanEmail,
-              password: cleanPassword,
-              full_name: String(fullName || '').trim(),
-              phone: String(phone || '').trim(),
-            }
-          : {
-              email: cleanEmail,
-              password: cleanPassword,
-            };
+          ? isPhoneOnlyRegistration
+            ? {
+                phone: cleanPhone,
+                pin: /^\d{4}$/.test(cleanPassword) ? cleanPassword : undefined,
+                password: cleanPassword,
+                full_name: cleanFullName,
+              }
+            : {
+                email: effectiveEmail,
+                password: cleanPassword,
+                full_name: cleanFullName,
+                phone: cleanPhone,
+              }
+          : rawEmail
+            ? {
+                email: rawEmail,
+                password: cleanPassword,
+              }
+            : {
+                phone: cleanPhone,
+                pin: cleanPassword,
+                password: cleanPassword,
+              };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -121,9 +164,9 @@ export default function AuthPage() {
       const finalUser =
         mode === 'register'
           ? await ensureVirtualAccountOnUser(data.user || data, data.token, {
-              email: cleanEmail,
-              phone: String(phone || '').trim(),
-              fullName: String(fullName || '').trim(),
+              email: effectiveEmail,
+              phone: cleanPhone,
+              fullName: cleanFullName,
               virtualAccount: data.virtualAccount,
             })
           : {
@@ -187,7 +230,9 @@ export default function AuthPage() {
             {mode === 'login' ? 'Sign In to Vending Hub' : 'Create Vending Account'}
           </h1>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Use Email &amp; Password or continue with Google OAuth.
+            {mode === 'login'
+              ? 'Sign in with Email or Phone Number, or continue with Google OAuth.'
+              : 'Sign up with Phone or Email (email optional) or continue with Google OAuth.'}
           </p>
         </div>
 
@@ -234,7 +279,7 @@ export default function AuthPage() {
             <>
               <div>
                 <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-                  Full Name
+                  Full Name <span className="font-normal text-slate-400">(Optional)</span>
                 </label>
                 <div className="relative">
                   <FiUser className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -268,13 +313,15 @@ export default function AuthPage() {
 
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-              Email Address
+              Email Address{' '}
+              <span className="font-normal text-slate-400">
+                {mode === 'register' ? '(Optional)' : '(or Phone)'}
+              </span>
             </label>
             <div className="relative">
               <FiMail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               <input
                 type="email"
-                required
                 placeholder="you@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -283,9 +330,29 @@ export default function AuthPage() {
             </div>
           </div>
 
+          {mode === 'login' && !String(email || '').trim() && (
+            <div>
+              <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
+                Phone Number <span className="font-normal text-slate-400">(if not using Email)</span>
+              </label>
+              <div className="relative">
+                <FiPhone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <input
+                  type="tel"
+                  placeholder="08012345678"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
+                />
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-              Password
+              {mode === 'register' && !String(email || '').trim() && String(phone || '').trim()
+                ? 'Password or 4-Digit PIN'
+                : 'Password'}
             </label>
             <div className="relative">
               <FiLock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -308,7 +375,7 @@ export default function AuthPage() {
             {submitting
               ? 'Processing...'
               : mode === 'login'
-                ? 'Sign In with Email'
+                ? 'Sign In'
                 : 'Create Account'}
           </button>
         </form>
