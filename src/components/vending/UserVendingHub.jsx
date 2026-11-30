@@ -80,7 +80,13 @@ const hideVendor = (m) => String(m || '').replace(/pey(?:flex)?|pevf(?:lex)?/gi,
 const readStored = (k) => { try { return JSON.parse(localStorage.getItem('agritrade_user'))?.[k] || ''; } catch { return ''; } };
 const resolveUserId = (u) => String(u?.uuid || u?.id || readStored('uuid') || readStored('id') || localStorage.getItem('userId') || 'guest').trim();
 const resolveUserEmail = (u) => String(u?.email || readStored('email') || localStorage.getItem('userEmail') || '').trim();
-const splitName = (u) => { const p = String(u?.full_name || u?.name || '').trim().split(/\s+/).filter(Boolean); return { first: String(u?.first_name || p[0] || '').trim(), last: String(u?.last_name || p.slice(1).join(' ') || '').trim() }; };
+const splitName = (u) => {
+    const p = String(u?.full_name || u?.name || '').trim().split(/\s+/).filter(Boolean);
+    return {
+        first: String(u?.first_name || p[0] || '').trim(),
+        last: String(u?.last_name || p.slice(1).join(' ') || '').trim()
+    };
+};
 
 function normPkg(pkg, i) {
     const name = hideVendor(String(pkg?.name || pkg?.plan_name || pkg?.title || '').replace(/=\s*₦?\d[\d,]*(?:\.\d+)?/gi, '').trim());
@@ -95,21 +101,14 @@ function normPkg(pkg, i) {
 }
 
 function readPersistedRoutePackages(network, dataType) {
-    try {
-        const stored = vendingCache.get(`pkgs_${network}_${dataType}`, null, 'shared_catalog');
-        if (Array.isArray(stored) && stored.length > 0) {
-            return stored.map(normPkg);
-        }
-    } catch {}
-    return [];
+    const stored = vendingCache.get(`pkgs_${network}_${dataType}`, null, 'shared_catalog');
+    return Array.isArray(stored) && stored.length > 0 ? stored.map(normPkg) : [];
 }
 
 function writePersistedRoutePackages(network, dataType, items) {
-    try {
-        if (Array.isArray(items) && items.length > 0) {
-            vendingCache.set(`pkgs_${network}_${dataType}`, items, 'shared_catalog');
-        }
-    } catch {}
+    if (Array.isArray(items) && items.length > 0) {
+        vendingCache.set(`pkgs_${network}_${dataType}`, items, 'shared_catalog');
+    }
 }
 
 function findAnyCachedNetworkPackages(network, memoryCache) {
@@ -194,7 +193,7 @@ export default function UserVendingHub() {
     const [firstName, setFirstName] = useState(names.first || localStorage.getItem('userFirstName') || '');
     const [lastName, setLastName] = useState(names.last || localStorage.getItem('userLastName') || '');
     const [phone, setPhone] = useState(user?.phone || localStorage.getItem('userPhone') || '');
-    const [idType, setIdType] = useState('bvn');
+    const [idType, setIdType] = useState('standard');
     const [idNumber, setIdNumber] = useState('');
     const [selectedPackage, setSelectedPackage] = useState('');
     const [selectedVoucherPackage, setSelectedVoucherPackage] = useState('');
@@ -234,7 +233,11 @@ export default function UserVendingHub() {
     const apiHeaders = useCallback((withJson = false) => {
         const token = authToken || localStorage.getItem('agritrade_token') || localStorage.getItem('token') || '';
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
-        return { ...(withJson ? { 'Content-Type': 'application/json' } : {}), ...(uid ? { 'X-User-Id': uid } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+        return {
+            ...(withJson ? { 'Content-Type': 'application/json' } : {}),
+            ...(uid ? { 'X-User-Id': uid } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        };
     }, [authToken, user]);
 
     const fetchWalletAndAccount = useCallback(async () => {
@@ -253,7 +256,9 @@ export default function UserVendingHub() {
                 setVirtualAccount(data.virtualAccount);
                 vendingCache.set('va', data.virtualAccount, rawUserId);
             }
-        } catch (err) { console.error('fetchWalletAndAccount error:', err); }
+        } catch (err) {
+            console.error('fetchWalletAndAccount error:', err);
+        }
     }, [user, apiHeaders, rawUserId]);
 
     // Shared catalog loader decoupled from user/auth state so account switches always see packages
@@ -298,21 +303,23 @@ export default function UserVendingHub() {
         (async () => {
             try {
                 const resolvedPkgs = await fetchNetworkPackages(selectedNetwork, selectedDataType, routeCatalogCacheRef);
-                if (!cancelled) {
-                    if (Array.isArray(resolvedPkgs)) {
-                        const nextList = resolvedPkgs.length > 0 || !hasCachedItems ? resolvedPkgs : initialItems;
-                        if (resolvedPkgs.length > 0) {
-                            routeCatalogCacheRef.current.set(cacheKey, { items: resolvedPkgs, ts: Date.now() });
-                            writePersistedRoutePackages(selectedNetwork, selectedDataType, resolvedPkgs);
-                        }
-                        setPackages(nextList);
-                        setSelectedPackage(prev => (prev && nextList.some(p => p.productCode === prev || p.name === prev) ? prev : ''));
-                    } else if (!hasCachedItems) {
-                        setPackages([]);
+                if (!cancelled && Array.isArray(resolvedPkgs)) {
+                    const nextList = resolvedPkgs.length > 0 || !hasCachedItems ? resolvedPkgs : initialItems;
+                    if (resolvedPkgs.length > 0) {
+                        routeCatalogCacheRef.current.set(cacheKey, { items: resolvedPkgs, ts: Date.now() });
+                        writePersistedRoutePackages(selectedNetwork, selectedDataType, resolvedPkgs);
                     }
+                    setPackages(nextList);
+                    setSelectedPackage(prev => (prev && nextList.some(p => p.productCode === prev || p.name === prev) ? prev : ''));
                 }
-            } catch (err) { console.error('Catalog load error:', err); }
-            finally { if (!cancelled) { setLoadingCatalog(false); setIsBooting(false); } }
+            } catch (err) {
+                console.error('Catalog load error:', err);
+            } finally {
+                if (!cancelled) {
+                    setLoadingCatalog(false);
+                    setIsBooting(false);
+                }
+            }
         })();
 
         return () => { cancelled = true; };
@@ -350,15 +357,20 @@ export default function UserVendingHub() {
                     }
                     fetchWalletAndAccount();
                 }
-            } catch (err) { console.error('Wallet sync error:', err); }
+            } catch (err) {
+                console.error('Wallet sync error:', err);
+            }
         })();
 
         return () => { cancelled = true; };
     }, [authLoading, user, rawUserId, apiHeaders, fetchWalletAndAccount]);
 
     useEffect(() => {
-        vendingCache.set('tab', activeTab, rawUserId); vendingCache.set('network', selectedNetwork, rawUserId);
-        vendingCache.set('datatype', selectedDataType, rawUserId); vendingCache.set('vouchertype', voucherType, rawUserId); vendingCache.set('theme', theme, rawUserId);
+        vendingCache.set('tab', activeTab, rawUserId);
+        vendingCache.set('network', selectedNetwork, rawUserId);
+        vendingCache.set('datatype', selectedDataType, rawUserId);
+        vendingCache.set('vouchertype', voucherType, rawUserId);
+        vendingCache.set('theme', theme, rawUserId);
     }, [activeTab, selectedNetwork, selectedDataType, voucherType, theme, rawUserId]);
 
     useEffect(() => {
@@ -381,14 +393,36 @@ export default function UserVendingHub() {
             if (email) localStorage.setItem('userEmail', email);
             const fullName = `${(firstName || '').trim()} ${(lastName || '').trim()}`.trim();
             const data = await (await fetch('/api/virtual-account', {
-                method: 'POST', headers: apiHeaders(true),
-                body: JSON.stringify({ userId: uid || email || undefined, email: email || undefined, firstName: firstName.trim(), lastName: lastName.trim(), phone: cleanPhone, bvn: idType === 'bvn' ? cleanId : undefined, nin: idType === 'nin' ? cleanId : undefined })
+                method: 'POST',
+                headers: apiHeaders(true),
+                body: JSON.stringify({
+                    userId: uid || email || undefined,
+                    email: email || undefined,
+                    firstName: firstName.trim(),
+                    lastName: lastName.trim(),
+                    phone: cleanPhone,
+                    bvn: idType === 'bvn' ? cleanId : undefined,
+                    nin: idType === 'nin' ? cleanId : undefined
+                })
             })).json().catch(() => ({}));
             if (data.success) {
-                const va = { accountNumber: data.accountNumber, bankName: data.bankName || 'Paystack-Titan', accountName: data.accountName || fullName, accountHolderName: data.accountHolderName || fullName };
-                setVirtualAccount(va); vendingCache.set('va', va, rawUserId); setIdNumber(''); setShowModal(false); fetchWalletAndAccount();
-            } else alert(hideVendor(data.error) || 'Failed');
-        } catch { alert('Network error'); }
+                const va = {
+                    accountNumber: data.accountNumber,
+                    bankName: data.bankName || 'Paystack-Titan',
+                    accountName: data.accountName || fullName,
+                    accountHolderName: data.accountHolderName || fullName
+                };
+                setVirtualAccount(va);
+                vendingCache.set('va', va, rawUserId);
+                setIdNumber('');
+                setShowModal(false);
+                fetchWalletAndAccount();
+            } else {
+                alert(hideVendor(data.error) || 'Failed');
+            }
+        } catch {
+            alert('Network error');
+        }
     };
 
     const handlePurchase = async (e) => {
@@ -401,53 +435,64 @@ export default function UserVendingHub() {
         if (activeTab !== 'voucher' && !recipientPhone) return alert('Enter recipient phone.');
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         setVendingStatus('Processing transaction with fulfillment gateway...');
-        setVoucherReceipt(null); setVoucherListReceipts([]);
+        setVoucherReceipt(null);
+        setVoucherListReceipts([]);
 
         const pkg = activeTab === 'data'
             ? packages.find(p => p.productCode === selectedPackage || p.name === selectedPackage)
             : null;
-        const effectiveVoucherOrder = activeTab === 'voucher';
-        let pCode = '', pAmount = 0, pRetailPrice, pType = activeTab, pName = '', pNetworkSlug = undefined, pDataType = effectiveVoucherOrder ? 'airtime' : selectedDataType;
+        const isVoucherTab = activeTab === 'voucher';
+        let pCode = '';
+        let pAmount = 0;
+        let pRetailPrice;
+        let pType = activeTab;
+        let pName = '';
+        let pDataType = isVoucherTab ? 'airtime' : selectedDataType;
 
         if (activeTab === 'data') {
             pCode = pkg?.productCode || selectedPackage;
             pRetailPrice = Number.isFinite(Number(pkg?.retailPrice)) && Number(pkg?.retailPrice) > 0 ? Number(pkg.retailPrice) : undefined;
             pAmount = Number(pkg?.retailPrice ?? 0);
             pName = pkg?.name || '';
-            pNetworkSlug = pkg?.networkSlug;
             pDataType = pkg?.dataType || selectedDataType;
         } else if (activeTab === 'airtime') {
-            pCode = '';
             pAmount = Number(airtimeAmount);
             pRetailPrice = Number(airtimeAmount);
             pDataType = 'airtime';
         } else {
             pType = 'airtime';
             pCode = selectedVoucherPackage && selectedVoucherPackage !== 'custom' ? selectedVoucherPackage : '';
-            pAmount = selectedVoucherPackage && selectedVoucherPackage !== 'custom' ? Number(selectedVoucherPackage.split('-')[1] || 100) : Number(airtimeAmount);
+            pAmount = selectedVoucherPackage && selectedVoucherPackage !== 'custom'
+                ? Number(selectedVoucherPackage.split('-')[1] || 100)
+                : Number(airtimeAmount);
             pRetailPrice = pAmount;
         }
 
         try {
             const result = await (await fetch('/api/vending/purchase', {
-                method: 'POST', headers: apiHeaders(true),
+                method: 'POST',
+                headers: apiHeaders(true),
                 body: JSON.stringify({
                     type: pType,
                     network: selectedNetwork,
-                    networkSlug: pNetworkSlug,
                     productCode: pCode,
                     planName: pName,
                     amount: pAmount,
                     retailPrice: pRetailPrice,
                     phone: recipientPhone || user?.phone || '08030000000',
                     userId: uid,
-                    isVoucher: effectiveVoucherOrder,
+                    isVoucher: isVoucherTab,
                     quantity: voucherQuantity,
                     dataType: pDataType
                 })
             })).json().catch(() => ({}));
+
             if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
-                const fallbackMsg = activeTab === 'airtime' ? `Airtime Top-up of ₦${pAmount?.toLocaleString()} to ${recipientPhone || user?.phone} was completed successfully.` : activeTab === 'data' ? `Data bundle subscription successfully delivered to ${recipientPhone || user?.phone}.` : `Successfully generated ${voucherQuantity} Airtime E-PIN Voucher Slip(s)!`;
+                const fallbackMsg = activeTab === 'airtime'
+                    ? `Airtime Top-up of ₦${pAmount?.toLocaleString()} to ${recipientPhone || user?.phone} was completed successfully.`
+                    : activeTab === 'data'
+                        ? `Data bundle subscription successfully delivered to ${recipientPhone || user?.phone}.`
+                        : `Successfully generated ${voucherQuantity} Airtime E-PIN Voucher Slip(s)!`;
                 setVendingStatus(`✅ Success: ${hideVendor(result.message) || fallbackMsg}`);
                 if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
                     const nextBal = Number(result.newBalance);
@@ -455,13 +500,21 @@ export default function UserVendingHub() {
                     vendingCache.set('balance', nextBal, rawUserId);
                 }
                 fetchWalletAndAccount();
-                if (result.vouchers) setVoucherListReceipts(result.vouchers); else if (result.voucher) setVoucherReceipt(result.voucher);
-            } else setVendingStatus(`❌ Failed: ${hideVendor(result.error || result.message) || 'Transaction could not be completed.'}`);
-        } catch { setVendingStatus('❌ Network error communicating with fulfillment node.'); }
+                if (result.vouchers) setVoucherListReceipts(result.vouchers);
+                else if (result.voucher) setVoucherReceipt(result.voucher);
+            } else {
+                setVendingStatus(`❌ Failed: ${hideVendor(result.error || result.message) || 'Transaction could not be completed.'}`);
+            }
+        } catch {
+            setVendingStatus('❌ Network error communicating with fulfillment node.');
+        }
     };
 
     const filteredPackages = useMemo(() => packages.map(normPkg), [packages]);
-    const voucherDenominations = useMemo(() => [100, 200, 500, 1000].map(amt => ({ productCode: `${selectedNetwork}-${amt}`, name: `${selectedNetwork.toUpperCase()} ₦${amt} PIN` })), [selectedNetwork]);
+    const voucherDenominations = useMemo(
+        () => [100, 200, 500, 1000].map(amt => ({ productCode: `${selectedNetwork}-${amt}`, name: `${selectedNetwork.toUpperCase()} ₦${amt} PIN` })),
+        [selectedNetwork]
+    );
     const currentNet = useMemo(() => NETWORKS.find(n => n.id === selectedNetwork) || NETWORKS[0], [selectedNetwork]);
     const currentRouteStatus = useMemo(() => getNetworkRouteStatus(selectedNetwork, selectedDataType), [selectedNetwork, selectedDataType]);
     const isW = theme === 'white';
