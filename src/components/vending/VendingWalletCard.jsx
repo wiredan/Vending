@@ -19,10 +19,13 @@ export default function VendingWalletCard({
         };
     }, []);
 
+    const resolvedAccountNumber = String(
+        virtualAccount?.accountNumber || virtualAccount?.account_number || ''
+    ).trim();
+
     const copyAccount = () => {
-        const acct = String(virtualAccount?.accountNumber || '').trim();
-        if (!acct) return;
-        navigator.clipboard?.writeText(acct).catch(() => {});
+        if (!resolvedAccountNumber) return;
+        navigator.clipboard?.writeText(resolvedAccountNumber).catch(() => {});
         setCopiedAccount(true);
         if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
         copyTimerRef.current = setTimeout(() => setCopiedAccount(false), 2000);
@@ -30,7 +33,8 @@ export default function VendingWalletCard({
 
     const rawBal = Number(walletBalance);
     const displayBalance = Number.isFinite(rawBal) ? rawBal : 0;
-    const holderName = virtualAccount?.accountHolderName || virtualAccount?.accountName || '';
+    const holderName = virtualAccount?.accountHolderName || virtualAccount?.accountName || virtualAccount?.account_name || '';
+    const bankName = virtualAccount?.bankName || virtualAccount?.bank_name || 'Paystack-Titan';
 
     return (
         <div className={`${cardBg} border rounded-3xl p-5 flex flex-col justify-between shadow-xl space-y-5`}>
@@ -44,11 +48,11 @@ export default function VendingWalletCard({
                 </div>
             </div>
 
-            {virtualAccount?.accountNumber ? (
+            {resolvedAccountNumber ? (
                 <div className={`p-3.5 ${innerCardBg} border border-amber-500/20 rounded-2xl space-y-2`}>
                     <span className="text-[10px] font-bold uppercase text-amber-500 block">Dedicated Funding Account</span>
                     <div className="flex items-center justify-between">
-                        <span className="font-mono text-base font-black">{virtualAccount.accountNumber}</span>
+                        <span className="font-mono text-base font-black">{resolvedAccountNumber}</span>
                         <button
                             type="button"
                             onClick={copyAccount}
@@ -57,7 +61,7 @@ export default function VendingWalletCard({
                             {copiedAccount ? <FiCheck size={14} /> : <FiCopy size={14} />}
                         </button>
                     </div>
-                    <div className={`text-[11px] ${textSub}`}>{virtualAccount.bankName || 'Paystack-Titan'}</div>
+                    <div className={`text-[11px] ${textSub}`}>{bankName}</div>
                     {holderName && (
                         <div className={`text-[10px] ${textSub} font-semibold truncate`}>{holderName}</div>
                     )}
