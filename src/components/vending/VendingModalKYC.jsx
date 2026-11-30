@@ -22,7 +22,7 @@ export default function VendingModalKYC({
 }) {
     if (!showModal) return null;
 
-    const currentIdType = idType === 'nin' ? 'nin' : 'bvn';
+    const selectedMode = idType === 'instant' || idType === 'nin' ? 'instant' : 'standard';
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
@@ -39,7 +39,7 @@ export default function VendingModalKYC({
                     Generate your Naira funding account number automatically—no BVN, NIN, phone, or name required.
                 </p>
                 <form onSubmit={handleGenerateVirtualAccount} className="space-y-3">
-                    {typeof setFirstName === 'function' && typeof setLastName === 'function' && (
+                    {setFirstName && setLastName && (
                         <div className="grid grid-cols-2 gap-2">
                             <input
                                 type="text"
@@ -57,7 +57,7 @@ export default function VendingModalKYC({
                             />
                         </div>
                     )}
-                    {typeof setPhone === 'function' && (
+                    {setPhone && (
                         <input
                             type="tel"
                             placeholder="Phone Number (Optional)"
@@ -66,29 +66,29 @@ export default function VendingModalKYC({
                             className={`w-full ${inputBg} border rounded-xl px-3 py-2.5 text-xs outline-none`}
                         />
                     )}
-                    {typeof setIdType === 'function' && (
+                    {setIdType && (
                         <div className={`grid grid-cols-2 gap-2 p-1 ${tabContainerBg} rounded-xl border`}>
                             <button
                                 type="button"
-                                onClick={() => setIdType('bvn')}
+                                onClick={() => setIdType('standard')}
                                 className={`py-1.5 text-[11px] font-black uppercase rounded-lg cursor-pointer ${
-                                    currentIdType === 'bvn' ? 'bg-amber-500 text-slate-950' : textSub
+                                    selectedMode === 'standard' ? 'bg-amber-500 text-slate-950' : textSub
                                 }`}
                             >
                                 Standard
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setIdType('nin')}
+                                onClick={() => setIdType('instant')}
                                 className={`py-1.5 text-[11px] font-black uppercase rounded-lg cursor-pointer ${
-                                    currentIdType === 'nin' ? 'bg-amber-500 text-slate-950' : textSub
+                                    selectedMode === 'instant' ? 'bg-amber-500 text-slate-950' : textSub
                                 }`}
                             >
                                 Instant Vault
                             </button>
                         </div>
                     )}
-                    {typeof setIdNumber === 'function' && (
+                    {setIdNumber && (
                         <input
                             type="text"
                             maxLength={11}
