@@ -40,6 +40,45 @@ function buildSanitizedUser(source, fallback = {}) {
   const resolvedId = String(src.id || src.uuid || fb.id || fb.uuid || "").trim();
   const resolvedUuid = String(src.uuid || src.id || fb.uuid || fb.id || "").trim();
 
+  const srcVa = src.virtualAccount && typeof src.virtualAccount === "object" ? src.virtualAccount : {};
+  const fbVa = fb.virtualAccount && typeof fb.virtualAccount === "object" ? fb.virtualAccount : {};
+  const resolvedAcctNumber = String(
+    srcVa.accountNumber ||
+      src.virtual_account_number ||
+      fbVa.accountNumber ||
+      fb.virtual_account_number ||
+      ""
+  ).trim();
+  const resolvedBankName = String(
+    srcVa.bankName ||
+      src.virtual_bank_name ||
+      fbVa.bankName ||
+      fb.virtual_bank_name ||
+      (resolvedAcctNumber ? "Paystack-Titan" : "")
+  ).trim();
+  const resolvedAcctName = String(
+    srcVa.accountName ||
+      srcVa.accountHolderName ||
+      src.virtual_account_name ||
+      fbVa.accountName ||
+      fbVa.accountHolderName ||
+      fb.virtual_account_name ||
+      src.full_name ||
+      fb.full_name ||
+      ""
+  ).trim();
+
+  const resolvedVirtualAccount = resolvedAcctNumber
+    ? {
+        ...fbVa,
+        ...srcVa,
+        accountNumber: resolvedAcctNumber,
+        bankName: resolvedBankName || "Paystack-Titan",
+        accountName: resolvedAcctName,
+        accountHolderName: resolvedAcctName,
+      }
+    : null;
+
   return {
     ...fb,
     ...src,
@@ -57,6 +96,10 @@ function buildSanitizedUser(source, fallback = {}) {
     sda_balance: Number(src.sda_balance ?? fb.sda_balance) || 0,
     is_premium: premiumFlag,
     can_trade_high_value: premiumFlag,
+    virtualAccount: resolvedVirtualAccount,
+    virtual_account_number: resolvedAcctNumber || null,
+    virtual_bank_name: resolvedBankName || null,
+    virtual_account_name: resolvedAcctName || null,
   };
 }
 
@@ -197,6 +240,10 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback((userData, authTokenParam) => {
     const rawUser = userData?.user || userData || {};
+    const topLevelVa =
+      userData?.virtualAccount && typeof userData.virtualAccount === "object"
+        ? userData.virtualAccount
+        : null;
     const authToken = authTokenParam || userData?.token || userData?.accessToken || localStorage.getItem("agritrade_token");
 
     let existingLocalUser = {};
@@ -212,6 +259,7 @@ export const AuthProvider = ({ children }) => {
     const sanitizedUser = buildSanitizedUser(
       {
         ...rawUser,
+        ...(topLevelVa && !rawUser.virtualAccount ? { virtualAccount: topLevelVa } : {}),
         uuid: rawUser.uuid || rawUser.id || (sameAccount ? existingLocalUser.uuid || existingLocalUser.id : "") || "user_node",
         id: rawUser.id || rawUser.uuid || (sameAccount ? existingLocalUser.id || existingLocalUser.uuid : "") || "user_node",
       },
