@@ -278,33 +278,6 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-async function generateUniqueVirtualAccountNumber(db, phoneDigits = '') {
-  const cleanPhone = String(phoneDigits || '').replace(/\D+/g, '');
-  for (let attempt = 0; attempt < 15; attempt += 1) {
-    let candidate = '';
-    if (attempt === 0 && cleanPhone.length >= 10) {
-      candidate = cleanPhone.slice(-10);
-    } else {
-      const randomBytes = crypto.getRandomValues(new Uint8Array(5));
-      let numStr = '70';
-      for (let i = 0; i < randomBytes.length; i += 1) {
-        numStr += String(randomBytes[i] % 10);
-      }
-      candidate = numStr.slice(0, 10);
-    }
-
-    const exists = await db
-      .prepare('SELECT id FROM users WHERE virtual_account_number = ? LIMIT 1')
-      .bind(candidate)
-      .first();
-    if (!exists) {
-      return candidate;
-    }
-  }
-
-  return String(Date.now()).slice(-10);
-}
-
 async function provisionPaystackTitanAccount(secretKey, { email, firstName, lastName, phone }) {
   const cleanKey = String(secretKey || '').trim();
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -426,7 +399,6 @@ async function handleAuthRegister(request, env) {
   const firstName = nameParts[0] || defaultLabel;
   const lastName = nameParts.slice(1).join(' ') || '';
 
-  let virtualBankName = 'Paystack-Titan';
   let virtualAccountName = fullName || defaultLabel;
 
   const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
@@ -435,11 +407,10 @@ async function handleAuthRegister(request, env) {
     lastName,
     phone,
   });
-  const virtualAccountNumber =
-    titanAcct?.accountNumber || (await generateUniqueVirtualAccountNumber(env.DB, phone));
-  if (titanAcct?.bankName) {
-    virtualBankName = titanAcct.bankName;
-  }
+  const virtualAccountNumber = titanAcct?.accountNumber || null;
+  const virtualBankName = virtualAccountNumber
+    ? (titanAcct?.bankName || 'Paystack-Titan')
+    : null;
   if (titanAcct?.accountName) {
     virtualAccountName = titanAcct.accountName;
   }
@@ -450,7 +421,7 @@ async function handleAuthRegister(request, env) {
         id, uuid, email, password_hash, full_name, first_name, last_name, phone,
         role, is_admin, kyc_verified, kyc_status, balance, dan_balance, sda_balance,
         virtual_account_number, virtual_bank_name, virtual_account_name
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 0, 1, 'verified', 0, 0, 0, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 0, ?, ?, 0, 0, 0, ?, ?, ?)`
     )
     .bind(
       userId,
@@ -461,6 +432,8 @@ async function handleAuthRegister(request, env) {
       firstName,
       lastName,
       phone,
+      virtualAccountNumber ? 1 : 0,
+      virtualAccountNumber ? 'verified' : 'unverified',
       virtualAccountNumber,
       virtualBankName,
       virtualAccountName
@@ -473,12 +446,7 @@ async function handleAuthRegister(request, env) {
     .first();
 
   const publicUser = formatPublicUser(created);
-  const virtualAccount = publicUser?.virtualAccount || {
-    accountNumber: virtualAccountNumber,
-    bankName: virtualBankName,
-    accountName: virtualAccountName,
-    accountHolderName: virtualAccountName,
-  };
+  const virtualAccount = publicUser?.virtualAccount || null;
   const token = await signToken(
     { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
     env
