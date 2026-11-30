@@ -1,5 +1,22 @@
 import { formatPublicUser, jsonResponse } from '../auth/_helpers.js';
 
+function buildVirtualAccountPayload(row) {
+  if (!row?.virtual_account_number) return null;
+  const accountName =
+    String(row.virtual_account_name || '').trim() ||
+    String(row.full_name || '').trim() ||
+    String(row.phone || '').trim() ||
+    String(row.email || '').trim() ||
+    'Wiredan User';
+
+  return {
+    accountNumber: String(row.virtual_account_number).trim(),
+    bankName: String(row.virtual_bank_name || '').trim() || 'Paystack-Titan',
+    accountName,
+    accountHolderName: accountName,
+  };
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
 
@@ -30,10 +47,13 @@ export async function onRequestGet(context) {
     }
 
     const publicUser = formatPublicUser(row);
+    const virtualAccount = publicUser?.virtualAccount || buildVirtualAccountPayload(row);
+
     return jsonResponse({
       success: true,
       ...publicUser,
       user: publicUser,
+      virtualAccount,
     });
   } catch (err) {
     return jsonResponse({ success: false, error: err?.message || 'Failed to load user profile.' }, 500);
