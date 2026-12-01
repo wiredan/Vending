@@ -6,8 +6,7 @@ import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
 import { vendingCache } from '../../utils/vendingCache';
-
-const THEME_SYNC_EVENT = 'datapurchase:theme-change';
+import { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme } from '../Navbar';
 
 const NETWORKS = [
     {
@@ -16,9 +15,9 @@ const NETWORKS = [
         color: 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 shadow-amber-500/25',
         border: 'border-amber-300',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 border-amber-300 shadow-xs' },
-            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 border-orange-300 shadow-xs' },
-            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 border-yellow-300 shadow-xs' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 border-amber-300 shadow-2xs' },
+            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 border-orange-300 shadow-2xs' },
+            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 border-yellow-300 shadow-2xs' }
         ]
     },
     {
@@ -27,8 +26,8 @@ const NETWORKS = [
         color: 'bg-gradient-to-r from-emerald-500 via-green-600 to-emerald-700 text-white shadow-emerald-600/25',
         border: 'border-emerald-400',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-300 shadow-xs' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-gradient-to-r from-green-600 to-emerald-700 text-white border-green-400 shadow-xs' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-300 shadow-2xs' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-gradient-to-r from-green-600 to-emerald-700 text-white border-green-400 shadow-2xs' }
         ]
     },
     {
@@ -37,8 +36,8 @@ const NETWORKS = [
         color: 'bg-gradient-to-r from-rose-500 via-red-600 to-rose-700 text-white shadow-rose-600/25',
         border: 'border-rose-400',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-rose-300 shadow-xs' },
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-red-600 to-rose-700 text-white border-red-400 shadow-xs' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-rose-300 shadow-2xs' },
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-red-600 to-rose-700 text-white border-red-400 shadow-2xs' }
         ]
     },
     {
@@ -47,8 +46,8 @@ const NETWORKS = [
         color: 'bg-gradient-to-r from-teal-500 via-cyan-600 to-emerald-700 text-white shadow-teal-600/25',
         border: 'border-teal-400',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-teal-500 to-cyan-600 text-white border-teal-300 shadow-xs' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-gradient-to-r from-cyan-600 to-emerald-700 text-white border-cyan-400 shadow-xs' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-teal-500 to-cyan-600 text-white border-teal-300 shadow-2xs' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-gradient-to-r from-cyan-600 to-emerald-700 text-white border-cyan-400 shadow-2xs' }
         ]
     }
 ];
@@ -192,30 +191,29 @@ async function fetchNetworkPackages(network, dataType, memoryCache) {
     return sameNetCached.length > 0 ? sameNetCached : (Array.isArray(primary) ? primary : []);
 }
 
-function buildUiTheme(isW) {
+function buildUiTheme(isBrown) {
     return {
-        bg: isW
-            ? 'bg-gradient-to-br from-slate-100/80 via-white to-amber-50/50 text-slate-900 ring-1 ring-slate-200/90 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.10)]'
-            : 'bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white ring-1 ring-slate-800/90 shadow-[0_28px_70px_-18px_rgba(0,0,0,0.82)]',
-        border: isW ? 'border-slate-200/85' : 'border-slate-800/85',
-        card: isW
-            ? 'bg-white/95 backdrop-blur-xl border-slate-200/85 shadow-[0_12px_34px_-12px_rgba(15,23,42,0.08)]'
-            : 'bg-slate-900/90 backdrop-blur-xl border-slate-800/85 shadow-[0_16px_42px_-14px_rgba(0,0,0,0.68)]',
-        inner: isW ? 'bg-slate-50/90 border-slate-200/85' : 'bg-slate-950/85 border-slate-800/85',
-        sub: isW ? 'text-slate-600' : 'text-slate-400',
-        input: isW
-            ? 'bg-white border-slate-300 text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
-            : 'bg-slate-950 border-slate-800 text-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20',
-        tab: isW ? 'bg-slate-100/90 border-slate-200/90' : 'bg-slate-950/90 border-slate-800'
+        bg: isBrown
+            ? 'bg-gradient-to-br from-[#f8f2ea] via-[#f3e9dc] to-[#eadbc8] text-[#3b2818] ring-1 ring-[#d7c2a8] shadow-[0_24px_60px_-18px_rgba(92,61,36,0.14)]'
+            : 'bg-gradient-to-br from-slate-100/80 via-white to-amber-50/50 text-slate-900 ring-1 ring-slate-200/90 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.10)]',
+        border: isBrown ? 'border-[#d6c3ad]' : 'border-slate-200/85',
+        card: isBrown
+            ? 'bg-[#fffaf4]/95 backdrop-blur-xl border-[#d8c4ac] shadow-[0_12px_34px_-12px_rgba(92,61,36,0.10)]'
+            : 'bg-white/95 backdrop-blur-xl border-slate-200/85 shadow-[0_12px_34px_-12px_rgba(15,23,42,0.08)]',
+        inner: isBrown ? 'bg-[#f4ebe0]/95 border-[#dac6ad]' : 'bg-slate-50/90 border-slate-200/85',
+        sub: isBrown ? 'text-[#6e5037]' : 'text-slate-600',
+        input: isBrown
+            ? 'bg-[#fffdf9] border-[#c8ae8e] text-[#3b2818] focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20'
+            : 'bg-white border-slate-300 text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20',
+        tab: isBrown ? 'bg-[#eadbc8]/90 border-[#d5bfa4]' : 'bg-slate-100/90 border-slate-200/90'
     };
 }
 
 function resolveInitialHubTheme(uid) {
-    try {
-        const globalSaved = localStorage.getItem('datapurchase_theme');
-        if (globalSaved === 'dark' || globalSaved === 'white') return globalSaved;
-    } catch {}
-    return vendingCache.get('theme', 'white', uid);
+    const globalTheme = readSavedTheme();
+    if (globalTheme === 'brown') return 'brown';
+    const cached = vendingCache.get('theme', null, uid);
+    return cached === 'brown' ? 'brown' : 'white';
 }
 
 export default function UserVendingHub() {
@@ -257,13 +255,10 @@ export default function UserVendingHub() {
 
     useEffect(() => {
         const onThemeSync = (event) => {
-            const incoming = event?.detail?.theme;
-            if (incoming === 'dark' || incoming === 'white') {
-                setTheme(incoming);
-            }
+            setTheme(normalizeTheme(event?.detail?.theme ?? readSavedTheme()));
         };
-        window.addEventListener(THEME_SYNC_EVENT, onThemeSync);
-        return () => window.removeEventListener(THEME_SYNC_EVENT, onThemeSync);
+        window.addEventListener(THEME_CHANGE_EVENT, onThemeSync);
+        return () => window.removeEventListener(THEME_CHANGE_EVENT, onThemeSync);
     }, []);
 
     useEffect(() => {
@@ -631,8 +626,9 @@ export default function UserVendingHub() {
     );
     const currentNet = useMemo(() => NETWORKS.find(n => n.id === selectedNetwork) || NETWORKS[0], [selectedNetwork]);
     const currentRouteStatus = useMemo(() => getNetworkRouteStatus(selectedNetwork, selectedDataType), [selectedNetwork, selectedDataType]);
-    const isW = theme === 'white';
-    const ui = useMemo(() => buildUiTheme(isW), [isW]);
+    const isBrown = theme === 'brown';
+    const isW = !isBrown;
+    const ui = useMemo(() => buildUiTheme(isBrown), [isBrown]);
 
     if (isBooting) {
         return (
@@ -655,7 +651,7 @@ export default function UserVendingHub() {
                         type="button"
                         onClick={() => navigate(-1)}
                         className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
-                            isW ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50' : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                            isBrown ? 'bg-[#fffaf4] border-[#d5bfa4] text-[#4a321f] hover:bg-[#f6ede0]' : 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50'
                         }`}
                     >
                         <FiArrowLeft size={15} />
@@ -663,16 +659,16 @@ export default function UserVendingHub() {
                     </button>
                     <div className="min-w-0">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-amber-500 flex items-center gap-2">
+                            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-amber-600 flex items-center gap-2">
                                 <span className={`p-1.5 rounded-xl border ${
-                                    isW ? 'bg-amber-50 border-amber-200/80 text-amber-600' : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+                                    isBrown ? 'bg-[#f4e6d4] border-[#d7be9e] text-[#8b5220]' : 'bg-amber-50 border-amber-200/80 text-amber-600'
                                 }`}>
                                     <FiSmartphone size={17} />
                                 </span>
                                 Universal Vending &amp; Voucher Hub
                             </h1>
                             <span className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
-                                isW ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                                isBrown ? 'bg-emerald-100/80 text-emerald-800 border-emerald-300/80' : 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80'
                             }`}>
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                                 Instant Fulfillment
@@ -697,12 +693,11 @@ export default function UserVendingHub() {
                 )}
             </header>
 
-            {/* Flagship Marketplace Strip */}
             <div className={`mb-5 px-4 py-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                isW ? 'bg-white/90 border-slate-200/85 shadow-2xs' : 'bg-slate-900/75 border-slate-800/85'
+                isBrown ? 'bg-[#fffaf4]/90 border-[#d8c4ac] shadow-2xs' : 'bg-white/90 border-slate-200/85 shadow-2xs'
             }`}>
                 <div className="flex items-center gap-2.5 flex-wrap text-xs">
-                    <span className="font-black uppercase tracking-wider text-amber-500">
+                    <span className="font-black uppercase tracking-wider text-amber-600">
                         DATAPURCHASE.UK
                     </span>
                     <span className={ui.sub}>&bull;</span>
@@ -711,14 +706,14 @@ export default function UserVendingHub() {
                     </span>
                 </div>
                 <div className="flex items-center gap-3 text-[11px] font-bold">
-                    <span className={`inline-flex items-center gap-1 ${isW ? 'text-emerald-700' : 'text-emerald-300'}`}>
+                    <span className={`inline-flex items-center gap-1 ${isBrown ? 'text-emerald-800' : 'text-emerald-700'}`}>
                         <FiCheckCircle size={12} /> Automated Settlement
                     </span>
                     <a
                         href="https://datapurchase.uk"
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-amber-500 hover:text-amber-400 underline underline-offset-2"
+                        className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-500 underline underline-offset-2"
                     >
                         <FiGlobe size={12} /> datapurchase.uk
                     </a>
@@ -727,7 +722,7 @@ export default function UserVendingHub() {
 
             <div className="space-y-3 mb-5">
                 <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${
-                    isW ? 'bg-slate-100/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/90'
+                    isBrown ? 'bg-[#eadbc8]/90 border-[#d5bfa4]' : 'bg-slate-100/90 border-slate-200/80'
                 }`}>
                     {NETWORKS.map((n) => {
                         const isSelected = selectedNetwork === n.id;
@@ -739,10 +734,10 @@ export default function UserVendingHub() {
                                 className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-all whitespace-nowrap shrink-0 ${
                                     isSelected
                                         ? `${n.color} ${n.border} shadow-md`
-                                        : (isW ? 'bg-white/80 text-slate-700 border-transparent hover:bg-white hover:border-slate-200' : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-900 hover:border-slate-800')
+                                        : (isBrown ? 'bg-[#fffaf4]/85 text-[#4a321f] border-transparent hover:bg-[#fffaf4] hover:border-[#d5bfa4]' : 'bg-white/80 text-slate-700 border-transparent hover:bg-white hover:border-slate-200')
                                 }`}
                             >
-                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-current opacity-80' : 'bg-amber-400'}`} />
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-current opacity-80' : 'bg-amber-500'}`} />
                                 {n.name}
                             </button>
                         );
@@ -751,10 +746,10 @@ export default function UserVendingHub() {
 
                 {activeTab === 'data' && currentNet.types && (
                     <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-2xl border ${
-                        isW ? 'bg-white/90 border-slate-200/80' : 'bg-slate-900/75 border-slate-800/85'
+                        isBrown ? 'bg-[#fffaf4]/90 border-[#d8c4ac]' : 'bg-white/90 border-slate-200/80'
                     }`}>
                         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
-                            <span className="text-[11px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0 pr-1">
+                            <span className="text-[11px] font-black uppercase tracking-widest text-amber-600 flex items-center gap-1.5 shrink-0 pr-1">
                                 <FiLayers size={13} /> Channel:
                             </span>
                             {currentNet.types.map((t) => {
@@ -769,14 +764,14 @@ export default function UserVendingHub() {
                                             isActive
                                                 ? (t.activeClass || 'bg-amber-500 text-slate-950 border-amber-400 shadow-2xs')
                                                 : isRouteAvail
-                                                    ? (isW ? 'bg-slate-50 text-slate-700 border-slate-200/90 hover:border-amber-400/70 hover:bg-amber-50/50' : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:border-amber-500/40')
-                                                    : (isW ? 'bg-slate-100 text-slate-400 border-slate-200/70' : 'bg-slate-900/60 text-slate-500 border-slate-800/80')
+                                                    ? (isBrown ? 'bg-[#f5ede2] text-[#4a321f] border-[#d6c0a4] hover:border-amber-500/70 hover:bg-[#fffaf4]' : 'bg-slate-50 text-slate-700 border-slate-200/90 hover:border-amber-400/70 hover:bg-amber-50/50')
+                                                    : (isBrown ? 'bg-[#e6d7c4] text-[#8a6d52] border-[#d2bea5]' : 'bg-slate-100 text-slate-400 border-slate-200/70')
                                         }`}
                                     >
                                         <span>{t.label}</span>
                                         {!isRouteAvail && (
                                             <span className={`text-[9px] font-bold normal-case px-1.5 py-0.5 rounded-md ${
-                                                isW ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-800 text-slate-400'
+                                                isBrown ? 'bg-[#d9c5ab] text-[#5c3d24]' : 'bg-slate-200/80 text-slate-600'
                                             }`}>
                                                 {t.reason || 'Not available'}
                                             </span>
@@ -791,9 +786,9 @@ export default function UserVendingHub() {
 
             {activeTab === 'data' && !currentRouteStatus.available && (
                 <div className={`mb-5 px-4 py-3 rounded-2xl border text-xs font-medium flex items-center gap-2.5 ${
-                    isW ? 'bg-amber-50/90 border-amber-200/90 text-amber-900' : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+                    isBrown ? 'bg-[#fff2de] border-[#dfb988] text-[#5c3918]' : 'bg-amber-50/90 border-amber-200/90 text-amber-900'
                 }`}>
-                    <FiShield className="text-amber-500 shrink-0" size={15} />
+                    <FiShield className="text-amber-600 shrink-0" size={15} />
                     <span>
                         <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
                         {currentRouteStatus.reason || 'Not available'}
@@ -804,31 +799,29 @@ export default function UserVendingHub() {
             {vendingStatus && (
                 <div className={`mb-5 p-4 sm:p-5 rounded-2xl border flex items-start gap-3.5 transition-all ${
                     isOk
-                        ? (isW ? 'bg-emerald-50/90 border-emerald-200/90 shadow-sm' : 'bg-emerald-950/35 border-emerald-500/35 shadow-lg')
-                        : (isW ? 'bg-amber-50/90 border-amber-200/90 shadow-sm' : 'bg-amber-950/35 border-amber-500/35 shadow-lg')
+                        ? (isBrown ? 'bg-emerald-50/95 border-emerald-300 shadow-sm' : 'bg-emerald-50/90 border-emerald-200/90 shadow-sm')
+                        : (isBrown ? 'bg-[#fff3df] border-[#dcb786] shadow-sm' : 'bg-amber-50/90 border-amber-200/90 shadow-sm')
                 }`}>
                     <div className={`p-2.5 rounded-xl shrink-0 ${isOk ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'}`}>
                         {isOk ? <FiAward size={18} /> : <FiZap size={18} />}
                     </div>
                     <div className="flex-1 min-w-0">
                         <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
-                            isOk ? (isW ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/20 text-emerald-300') : (isW ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                            isOk ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                         }`}>
                             {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
                         </span>
-                        <h4 className={`text-sm font-black mt-1 ${isOk ? (isW ? 'text-emerald-950' : 'text-emerald-200') : (isW ? 'text-amber-950' : 'text-amber-200')}`}>
+                        <h4 className={`text-sm font-black mt-1 ${isOk ? 'text-emerald-950' : 'text-amber-950'}`}>
                             {isOk ? 'Transaction Completed Successfully' : 'Notice Alert'}
                         </h4>
-                        <p className={`text-xs mt-1 leading-relaxed break-words ${isOk ? (isW ? 'text-emerald-800' : 'text-emerald-200/85') : (isW ? 'text-amber-800' : 'text-amber-200/85')}`}>
+                        <p className={`text-xs mt-1 leading-relaxed break-words ${isOk ? 'text-emerald-800' : 'text-amber-800'}`}>
                             {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
                         </p>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
-                            isW ? 'text-slate-500 hover:bg-white/80 hover:text-slate-800' : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
-                        }`}
+                        className="text-xs font-bold px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer text-slate-500 hover:bg-white/80 hover:text-slate-800"
                         title="Dismiss"
                     >
                         ✕
@@ -887,7 +880,7 @@ export default function UserVendingHub() {
                     <div className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-5 ${ui.card}`}>
                         <div className="flex items-start justify-between gap-3">
                             <div>
-                                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-600 border border-amber-500/30">
                                     <FiSmartphone size={12} /> Confirm Recipient Number
                                 </span>
                                 <h3 className="text-lg font-black tracking-tight mt-2">Verify Number Before Delivery</h3>
@@ -898,9 +891,7 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
-                                className={`text-xs font-bold px-2.5 py-1.5 rounded-xl cursor-pointer transition-colors ${
-                                    isW ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
-                                }`}
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-xl cursor-pointer transition-colors text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                                 title="Cancel"
                             >
                                 ✕
@@ -915,7 +906,7 @@ export default function UserVendingHub() {
                                 <button
                                     type="button"
                                     onClick={() => setIsEditingConfirmPhone(prev => !prev)}
-                                    className="text-xs font-extrabold text-amber-500 hover:text-amber-400 underline underline-offset-4 cursor-pointer"
+                                    className="text-xs font-extrabold text-amber-600 hover:text-amber-500 underline underline-offset-4 cursor-pointer"
                                 >
                                     {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
                                 </button>
@@ -942,7 +933,7 @@ export default function UserVendingHub() {
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
                                 className={`w-full py-3.5 px-4 rounded-2xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
-                                    isW ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                                    isBrown ? 'bg-[#fffaf4] border-[#c8ae8e] text-[#4a321f] hover:bg-[#f6ede0]' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
                                 }`}
                             >
                                 Cancel
