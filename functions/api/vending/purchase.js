@@ -1,5 +1,5 @@
 import { jsonResponse } from '../auth/_helpers.js';
-import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_MARGIN_RATE } from '../utils/meledataCatalog.js';
+import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from '../utils/meledataCatalog.js';
 
 function maskGateway(val) {
   return String(val || '')
@@ -12,6 +12,24 @@ function toMoneyNumber(val) {
   const num = Number(val);
   if (!Number.isFinite(num)) return 0;
   return Number(num.toFixed(2));
+}
+
+function resolveProfitMarginRate(marginOrEnv) {
+  const rawValue =
+    marginOrEnv && typeof marginOrEnv === 'object'
+      ? marginOrEnv.DATA_PROFIT_MARGIN_RATE
+      : marginOrEnv;
+
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return DATA_PROFIT_MARGIN_RATE;
+  }
+
+  const parsed = Number(String(rawValue).replace('%', '').trim());
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return DATA_PROFIT_MARGIN_RATE;
+  }
+
+  return parsed > 1 ? parsed / 100 : parsed;
 }
 
 function buildVoucherSlip(network, amount, index, baseRef) {
@@ -61,6 +79,7 @@ export async function onRequestPost(context) {
     );
     const phone = String(body?.phone || '').trim();
     const quantity = isVoucher ? Math.max(1, Math.min(50, Math.floor(Number(body?.quantity || 1) || 1))) : 1;
+    const marginRate = resolveProfitMarginRate(env);
 
     let unitAmount = toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
     let resolvedPlanId = Number(productCode);
@@ -77,7 +96,7 @@ export async function onRequestPost(context) {
           if (Number(matchedPkg.retailPrice) > 0) {
             unitAmount = toMoneyNumber(matchedPkg.retailPrice);
           } else if (Number(matchedPkg.basePrice) > 0) {
-            unitAmount = toMoneyNumber(Number(matchedPkg.basePrice) * (1 + DATA_MARGIN_RATE));
+            unitAmount = toMoneyNumber(Number(matchedPkg.basePrice) * (1 + marginRate));
           }
         }
       } catch {}
@@ -111,7 +130,7 @@ export async function onRequestPost(context) {
       );
     }
 
-    const marginPercent = orderType === 'data' ? Math.round(DATA_MARGIN_RATE * 100) : 0; // Airtime & E-PIN vouchers stay at 0% margin
+    const marginPercent = orderType === 'data' ? Math.round(marginRate * 100) : 0; // Airtime & E-PIN vouchers stay at 0% margin
     const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
     let gatewayRef = requestRef;
     let fulfilled = false;
