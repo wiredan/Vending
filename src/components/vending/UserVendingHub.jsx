@@ -1,52 +1,54 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiSmartphone, FiSun, FiMoon, FiZap, FiLayers, FiArrowLeft, FiAward, FiLogOut, FiShield, FiGlobe, FiCheckCircle } from 'react-icons/fi';
+import { FiSmartphone, FiZap, FiLayers, FiArrowLeft, FiAward, FiShield, FiGlobe, FiCheckCircle } from 'react-icons/fi';
 import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
 import { vendingCache } from '../../utils/vendingCache';
 
+const THEME_SYNC_EVENT = 'datapurchase:theme-change';
+
 const NETWORKS = [
     {
         id: 'mtn',
         name: 'MTN',
-        color: 'bg-amber-400 text-slate-950',
+        color: 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 shadow-amber-500/25',
         border: 'border-amber-300',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true },
-            { id: 'share', label: 'Data Share', available: true },
-            { id: 'sme', label: 'SME', available: true }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 border-amber-300 shadow-xs' },
+            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-gradient-to-r from-orange-500 to-amber-500 text-slate-950 border-orange-300 shadow-xs' },
+            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-gradient-to-r from-yellow-500 to-amber-600 text-slate-950 border-yellow-300 shadow-xs' }
         ]
     },
     {
         id: 'glo',
         name: 'GLO',
-        color: 'bg-emerald-600 text-white',
-        border: 'border-emerald-500',
+        color: 'bg-gradient-to-r from-emerald-500 via-green-600 to-emerald-700 text-white shadow-emerald-600/25',
+        border: 'border-emerald-400',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true },
-            { id: 'data', label: 'Standard Data', available: true }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-300 shadow-xs' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-gradient-to-r from-green-600 to-emerald-700 text-white border-green-400 shadow-xs' }
         ]
     },
     {
         id: 'airtel',
         name: 'Airtel',
-        color: 'bg-rose-600 text-white',
-        border: 'border-rose-500',
+        color: 'bg-gradient-to-r from-rose-500 via-red-600 to-rose-700 text-white shadow-rose-600/25',
+        border: 'border-rose-400',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true },
-            { id: 'cg', label: 'Corporate CG', available: true }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-rose-300 shadow-xs' },
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-red-600 to-rose-700 text-white border-red-400 shadow-xs' }
         ]
     },
     {
         id: '9mobile',
         name: '9mobile',
-        color: 'bg-teal-700 text-white',
-        border: 'border-teal-500',
+        color: 'bg-gradient-to-r from-teal-500 via-cyan-600 to-emerald-700 text-white shadow-teal-600/25',
+        border: 'border-teal-400',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true },
-            { id: 'data', label: 'Standard Data', available: true }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-gradient-to-r from-teal-500 to-cyan-600 text-white border-teal-300 shadow-xs' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-gradient-to-r from-cyan-600 to-emerald-700 text-white border-cyan-400 shadow-xs' }
         ]
     }
 ];
@@ -208,8 +210,16 @@ function buildUiTheme(isW) {
     };
 }
 
+function resolveInitialHubTheme(uid) {
+    try {
+        const globalSaved = localStorage.getItem('datapurchase_theme');
+        if (globalSaved === 'dark' || globalSaved === 'white') return globalSaved;
+    } catch {}
+    return vendingCache.get('theme', 'white', uid);
+}
+
 export default function UserVendingHub() {
-    const { user, token: authToken, loading: authLoading, logout, updateUser } = useAuth();
+    const { user, token: authToken, loading: authLoading, updateUser } = useAuth();
     const navigate = useNavigate();
     const rawUserId = useMemo(() => resolveUserId(user), [user]);
     const names = useMemo(() => splitName(user), [user]);
@@ -222,7 +232,7 @@ export default function UserVendingHub() {
     const [selectedNetwork, setSelectedNetwork] = useState(() => vendingCache.get('network', 'mtn', rawUserId));
     const [selectedDataType, setSelectedDataType] = useState(() => vendingCache.get('datatype', 'gifting', rawUserId));
     const [voucherType, setVoucherType] = useState(() => vendingCache.get('vouchertype', 'airtime', rawUserId));
-    const [theme, setTheme] = useState(() => vendingCache.get('theme', 'white', rawUserId));
+    const [theme, setTheme] = useState(() => resolveInitialHubTheme(rawUserId));
     const [walletBalance, setWalletBalance] = useState(() => {
         if (user?.balance !== undefined && Number.isFinite(Number(user.balance))) return Number(user.balance);
         const cached = Number(vendingCache.get('balance', 0, rawUserId));
@@ -244,6 +254,17 @@ export default function UserVendingHub() {
     const [voucherListReceipts, setVoucherListReceipts] = useState([]);
 
     const isAdminUser = user?.email === 'mtlhumaid@gmail.com' || user?.role === 'admin' || Number(user?.is_admin) === 1;
+
+    useEffect(() => {
+        const onThemeSync = (event) => {
+            const incoming = event?.detail?.theme;
+            if (incoming === 'dark' || incoming === 'white') {
+                setTheme(incoming);
+            }
+        };
+        window.addEventListener(THEME_SYNC_EVENT, onThemeSync);
+        return () => window.removeEventListener(THEME_SYNC_EVENT, onThemeSync);
+    }, []);
 
     useEffect(() => {
         if (!rawUserId || rawUserId === 'guest') {
@@ -663,8 +684,8 @@ export default function UserVendingHub() {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                    {isAdminUser && (
+                {isAdminUser && (
+                    <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                         <button
                             type="button"
                             onClick={() => navigate('/vending-team')}
@@ -672,28 +693,8 @@ export default function UserVendingHub() {
                         >
                             Team
                         </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={() => setTheme(isW ? 'dark' : 'white')}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
-                            isW ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50' : 'bg-slate-900/90 border-slate-800 text-amber-400 hover:bg-slate-800'
-                        }`}
-                    >
-                        {isW ? <FiMoon size={14} /> : <FiSun size={14} />}
-                        <span className="hidden sm:inline">{isW ? 'Dark' : 'Light'}</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => { logout(); navigate('/login'); }}
-                        className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                            isW ? 'bg-white border-slate-200/90 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/40' : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-950/20'
-                        }`}
-                        title="Sign Out"
-                    >
-                        <FiLogOut size={14} />
-                    </button>
-                </div>
+                    </div>
+                )}
             </header>
 
             {/* Flagship Marketplace Strip */}
@@ -737,7 +738,7 @@ export default function UserVendingHub() {
                                 onClick={() => setSelectedNetwork(n.id)}
                                 className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-all whitespace-nowrap shrink-0 ${
                                     isSelected
-                                        ? `${n.color} ${n.border} shadow-sm`
+                                        ? `${n.color} ${n.border} shadow-md`
                                         : (isW ? 'bg-white/80 text-slate-700 border-transparent hover:bg-white hover:border-slate-200' : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-900 hover:border-slate-800')
                                 }`}
                             >
@@ -766,7 +767,7 @@ export default function UserVendingHub() {
                                         onClick={() => setSelectedDataType(t.id)}
                                         className={`px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                                             isActive
-                                                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-2xs'
+                                                ? (t.activeClass || 'bg-amber-500 text-slate-950 border-amber-400 shadow-2xs')
                                                 : isRouteAvail
                                                     ? (isW ? 'bg-slate-50 text-slate-700 border-slate-200/90 hover:border-amber-400/70 hover:bg-amber-50/50' : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:border-amber-500/40')
                                                     : (isW ? 'bg-slate-100 text-slate-400 border-slate-200/70' : 'bg-slate-900/60 text-slate-500 border-slate-800/80')
