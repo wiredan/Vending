@@ -106,11 +106,40 @@ export function computeRetailPrice(basePrice, isData = true) {
 }
 
 export function resolveMeleNetwork(networkParam) {
+  if (typeof networkParam === 'number') {
+    if (networkParam === 2) return { key: 'glo', ...NETWORK_CONFIG.glo };
+    if (networkParam === 3) return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
+    if (networkParam === 4) return { key: 'airtel', ...NETWORK_CONFIG.airtel };
+    return { key: 'mtn', ...NETWORK_CONFIG.mtn };
+  }
   const key = String(networkParam || 'mtn').trim().toLowerCase();
-  if (key.includes('9mobile') || key.includes('etisalat')) return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
-  if (key.includes('airtel')) return { key: 'airtel', ...NETWORK_CONFIG.airtel };
-  if (key.includes('glo')) return { key: 'glo', ...NETWORK_CONFIG.glo };
+  if (key.includes('9mobile') || key.includes('etisalat') || key === '3') return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
+  if (key.includes('airtel') || key === '4') return { key: 'airtel', ...NETWORK_CONFIG.airtel };
+  if (key.includes('glo') || key === '2') return { key: 'glo', ...NETWORK_CONFIG.glo };
   return { key: 'mtn', ...NETWORK_CONFIG.mtn };
+}
+
+function inferNetworkFromPlan(raw, fallbackNetwork = 'mtn') {
+  const explicitNet =
+    raw?.network ??
+    raw?.network_name ??
+    raw?.networkName ??
+    raw?.provider ??
+    raw?.telco ??
+    raw?.network_id ??
+    raw?.networkId;
+
+  if (explicitNet !== undefined && explicitNet !== null && String(explicitNet).trim() !== '') {
+    return resolveMeleNetwork(explicitNet);
+  }
+
+  const label = String(raw?.name || raw?.plan_name || raw?.title || '').toLowerCase();
+  if (label.includes('9mobile') || label.includes('etisalat')) return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
+  if (label.includes('airtel')) return { key: 'airtel', ...NETWORK_CONFIG.airtel };
+  if (label.includes('glo')) return { key: 'glo', ...NETWORK_CONFIG.glo };
+  if (label.includes('mtn')) return { key: 'mtn', ...NETWORK_CONFIG.mtn };
+
+  return resolveMeleNetwork(fallbackNetwork);
 }
 
 function classifyPlanChannel(rawType, rawName) {
@@ -123,7 +152,7 @@ function classifyPlanChannel(rawType, rawName) {
 }
 
 function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
-  const netInfo = resolveMeleNetwork(raw?.network || fallbackNetwork);
+  const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
   const productCode = planId > 0 ? String(planId) : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
 
@@ -236,7 +265,9 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
 
   const networkPlans = sourcePlans.filter((item) => item.network === netInfo.key);
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  const finalItems = channelFiltered.length > 0 ? channelFiltered : networkPlans;
+  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
+  const finalItems =
+    channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
 
   if (finalItems.length > 0) {
     memoryCatalogCache.set(cacheKey, { items: finalItems, ts: Date.now() });
