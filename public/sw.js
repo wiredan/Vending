@@ -27,7 +27,6 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Never cache API calls or non-GET requests
   if (request.method !== 'GET' || url.pathname.startsWith('/api/')) {
     return;
   }
