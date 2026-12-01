@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { FiPrinter } from 'react-icons/fi';
 
-const hideVendor = (m) =>
+const hideVendor === (m) =>
     String(m || '')
         .replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway')
         .replace(/\s+/g, ' ')
