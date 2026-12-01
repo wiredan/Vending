@@ -3,7 +3,7 @@ const CACHE_TTL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 4_000;
 
 export const MELEDATA_BASE_URL = 'https://api.meledata.ng/api/v1/developer';
-export const DATA_PROFIT_MARGIN_RATE = 0.5; // 50% profit margin on all data plans; 0% on airtime
+export const DATA_PROFIT_MARGIN_RATE = 0.5; // 50% default profit margin on all data plans; 0% on airtime
 
 const NETWORK_CONFIG = {
   mtn: { code: 'MTN', numericId: 1 },
@@ -99,10 +99,30 @@ export function toMoneyNumber(val) {
   return Number(num.toFixed(2));
 }
 
-export function computeRetailPrice(basePrice, isData = true) {
+export function resolveProfitMarginRate(marginOrEnv) {
+  const rawValue =
+    marginOrEnv && typeof marginOrEnv === 'object'
+      ? marginOrEnv.DATA_PROFIT_MARGIN_RATE
+      : marginOrEnv;
+
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return DATA_PROFIT_MARGIN_RATE;
+  }
+
+  const parsed = Number(String(rawValue).replace('%', '').trim());
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return DATA_PROFIT_MARGIN_RATE;
+  }
+
+  return parsed > 1 ? parsed / 100 : parsed;
+}
+
+export function computeRetailPrice(basePrice, isData = true, marginOrEnv = DATA_PROFIT_MARGIN_RATE) {
   const cleanBase = toMoneyNumber(basePrice);
   if (cleanBase <= 0) return 0;
-  return isData ? toMoneyNumber(cleanBase * (1 + DATA_PROFIT_MARGIN_RATE)) : cleanBase;
+  if (!isData) return cleanBase;
+  const marginRate = resolveProfitMarginRate(marginOrEnv);
+  return toMoneyNumber(cleanBase * (1 + marginRate));
 }
 
 function networkEntry(key) {
@@ -166,7 +186,7 @@ function buildPlanDisplayName(raw, productCode) {
   return rawName || `Plan #${productCode}`;
 }
 
-function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
+function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = DATA_PROFIT_MARGIN_RATE) {
   const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
   const productCode = planId > 0 ? String(planId) : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
@@ -174,7 +194,7 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
   const basePrice = toMoneyNumber(
     raw?.basePrice ?? raw?.reseller_price ?? raw?.price ?? raw?.amount ?? raw?.cost ?? 0
   );
-  const retailPrice = computeRetailPrice(basePrice, true);
+  const retailPrice = computeRetailPrice(basePrice, true, marginRate);
   const fullName = buildPlanDisplayName(raw, productCode);
   const dataType = classifyPlanChannel(raw?.dataType || raw?.type || raw?.plan_type, fullName);
 
@@ -190,7 +210,7 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
     basePrice,
     retailPrice,
     price: retailPrice,
-    marginPercent: Math.round(DATA_PROFIT_MARGIN_RATE * 100),
+    marginPercent: Math.round(marginRate * 100),
   };
 }
 
@@ -219,7 +239,7 @@ function extractPlanArray(payload) {
   return [];
 }
 
-async function fetchLiveMelePlans(apiKey) {
+async function fetchLiveMelePlans(apiKey, marginRate) {
   if (!apiKey) return [];
   const authHeaders = {
     Authorization: `Token ${apiKey}`,
@@ -237,7 +257,7 @@ async function fetchLiveMelePlans(apiKey) {
     const list = extractPlanArray(payload);
     if (list.length > 0) {
       return list
-        .map((item, idx) => normalizeMelePlan(item, idx))
+        .map((item, idx) => normalizeMelePlan(item, idx, 'mtn', marginRate))
         .filter((item) => item.planId > 0 && item.retailPrice > 0);
     }
   }
@@ -257,7 +277,8 @@ function matchesRequestedChannel(item, requestedType) {
 export async function getCatalogPackages(networkParam, typeParam, env) {
   const netInfo = resolveMeleNetwork(networkParam);
   const dataType = String(typeParam || 'all').trim().toLowerCase();
-  const cacheKey = `${netInfo.key}::${dataType}`;
+  const marginRate = resolveProfitMarginRate(env);
+  const cacheKey = `${netInfo.key}::${dataType}::${marginRate}`;
 
   const memHit = memoryCatalogCache.get(cacheKey);
   if (memHit && Date.now() - memHit.ts < CACHE_TTL_MS) {
@@ -265,11 +286,11 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
   }
 
   const apiKey = String(env?.MELEDATA_API_KEY || '').trim();
-  const livePlans = await fetchLiveMelePlans(apiKey);
+  const livePlans = await fetchLiveMelePlans(apiKey, marginRate);
   const sourcePlans =
     livePlans.length > 0
       ? livePlans
-      : MELEDATA_FALLBACK_PLANS.map((item, idx) => normalizeMelePlan(item, idx, item.network));
+      : MELEDATA_FALLBACK_PLANS.map((item, idx) => normalizeMelePlan(item, idx, item.network, marginRate));
 
   const networkPlans = sourcePlans.filter((item) => item.network === netInfo.key);
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
