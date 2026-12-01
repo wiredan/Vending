@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GoogleLogin } from '@react-oauth/google';
-import { FiMail, FiLock, FiUser, FiPhone, FiSmartphone, FiShield } from 'react-icons/fi';
+import { FiLock, FiUser, FiPhone, FiSmartphone, FiShield } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 
 function normalizePhone(rawPhone) {
@@ -20,23 +19,19 @@ export default function AuthPage() {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const isPinOnlyMode =
-    mode === 'register' && !String(email || '').trim() && Boolean(String(phone || '').trim());
-  const maxSecretLength = isPinOnlyMode ? 4 : 8;
+  const handlePinChange = (rawValue) => {
+    const digitsOnly = String(rawValue || '').replace(/\D+/g, '').slice(0, 4);
+    setPassword(digitsOnly);
+  };
 
-  const handleSecretChange = (rawValue) => {
-    let nextValue = String(rawValue || '');
-    if (isPinOnlyMode) {
-      nextValue = nextValue.replace(/\D+/g, '').slice(0, 4);
-    } else {
-      nextValue = nextValue.slice(0, 8);
+  const handlePinKeyDown = (e) => {
+    if (['e', 'E', '+', '-', '.'].includes(e.key)) {
+      e.preventDefault();
     }
-    setPassword(nextValue);
   };
 
   const ensureVirtualAccountOnUser = async (rawUser, token, fallback = {}) => {
@@ -96,76 +91,43 @@ export default function AuthPage() {
     return baseUser;
   };
 
-  const handleEmailSubmit = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
     const cleanPhone = normalizePhone(phone);
-    const rawEmail = String(email || '').trim().toLowerCase();
-    const cleanPassword = String(password || '');
+    const cleanPin = String(password || '').replace(/\D+/g, '').slice(0, 4);
     const cleanFullName = String(fullName || '').trim();
 
-    if (!cleanPassword) {
-      setErrorMsg('Enter a password or 4-digit PIN.');
+    if (!cleanPhone || cleanPhone.length < 7) {
+      setErrorMsg('Enter a valid phone number.');
       return;
     }
 
-    if (mode === 'register') {
-      if (!rawEmail && (!cleanPhone || cleanPhone.length < 7)) {
-        setErrorMsg('Enter an email address or a valid phone number.');
-        return;
-      }
-      if (rawEmail && !rawEmail.includes('@')) {
-        setErrorMsg('Enter a valid email address or leave it blank.');
-        return;
-      }
-      if (!rawEmail && cleanPhone) {
-        if (!/^\d{4}$/.test(cleanPassword)) {
-          setErrorMsg('Exactly 4-digit PIN is required when signing up with phone number.');
-          return;
-        }
-      } else if (cleanPassword.length !== 8) {
-        setErrorMsg('Password must be exactly 8 characters.');
-        return;
-      }
-    } else if (!rawEmail && (!cleanPhone || cleanPhone.length < 7)) {
-      setErrorMsg('Enter your email address or phone number.');
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setErrorMsg('Enter your 4-digit numeric PIN.');
       return;
     }
 
-    const effectiveEmail =
-      rawEmail || (cleanPhone ? `${cleanPhone}@phone.wiredan.local` : '');
+    const effectiveEmail = `${cleanPhone}@phone.wiredan.local`;
 
     setSubmitting(true);
     try {
       const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const isPhoneOnlyRegistration = mode === 'register' && !rawEmail && Boolean(cleanPhone);
 
       const bodyPayload =
         mode === 'register'
-          ? isPhoneOnlyRegistration
-            ? {
-                phone: cleanPhone,
-                pin: /^\d{4}$/.test(cleanPassword) ? cleanPassword : undefined,
-                password: cleanPassword,
-                full_name: cleanFullName,
-              }
-            : {
-                email: effectiveEmail,
-                password: cleanPassword,
-                full_name: cleanFullName,
-                phone: cleanPhone,
-              }
-          : rawEmail
-            ? {
-                email: rawEmail,
-                password: cleanPassword,
-              }
-            : {
-                phone: cleanPhone,
-                pin: cleanPassword,
-                password: cleanPassword,
-              };
+          ? {
+              phone: cleanPhone,
+              pin: cleanPin,
+              password: cleanPin,
+              full_name: cleanFullName,
+            }
+          : {
+              phone: cleanPhone,
+              pin: cleanPin,
+              password: cleanPin,
+            };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -202,67 +164,31 @@ export default function AuthPage() {
     }
   };
 
-  const handleGoogleSuccess = async (credentialResponse) => {
-    setErrorMsg('');
-    const idToken = credentialResponse?.credential;
-    if (!idToken) {
-      setErrorMsg('Google sign-in did not return a credential.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ credential: idToken }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.success) {
-        setErrorMsg(data?.error || data?.message || 'Google sign-in failed.');
-        return;
-      }
-
-      const finalUser = await ensureVirtualAccountOnUser(data.user || data, data.token, {
-        virtualAccount: data.virtualAccount,
-      });
-
-      login(finalUser, data.token);
-      navigate('/vending', { replace: true });
-    } catch {
-      setErrorMsg('Network error during Google sign-in.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-white text-slate-900 flex items-center justify-center p-4 sm:p-6 font-sans">
       <div className="w-full max-w-md bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.08)] space-y-6">
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-amber-700 text-[11px] font-black uppercase tracking-wider">
-            <FiSmartphone size={13} /> Universal Vending &amp; Voucher Hub
+        <div className="text-center space-y-2.5">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-50 border border-amber-200/80 text-amber-700 text-xs font-black uppercase tracking-wider">
+            <FiSmartphone size={15} /> Universal Vending &amp; Voucher Hub
           </div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900 pt-0.5">
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 pt-1">
             {mode === 'login' ? 'Sign In to Vending Hub' : 'Create Vending Account'}
           </h1>
-          <p className="text-xs text-slate-600 leading-relaxed">
+          <p className="text-sm text-slate-600 leading-relaxed">
             {mode === 'login'
-              ? 'Sign in with Email or Phone Number, or continue with Google OAuth.'
-              : 'Sign up with Phone (4-digit PIN) or Email (8-char password, email optional) or Google OAuth.'}
+              ? 'Sign in with your Phone Number and 4-digit PIN.'
+              : 'Sign up with your Phone Number and a 4-digit PIN.'}
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 p-1.5 rounded-2xl bg-slate-100/90 border border-slate-200/80">
+        <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 border border-slate-200/80">
           <button
             type="button"
             onClick={() => {
               setMode('login');
               setErrorMsg('');
             }}
-            className={`py-2.5 text-xs font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
+            className={`py-3 text-sm font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
               mode === 'login'
                 ? 'bg-amber-500 text-slate-950 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -276,7 +202,7 @@ export default function AuthPage() {
               setMode('register');
               setErrorMsg('');
             }}
-            className={`py-2.5 text-xs font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
+            className={`py-3 text-sm font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
               mode === 'register'
                 ? 'bg-amber-500 text-slate-950 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -287,101 +213,67 @@ export default function AuthPage() {
         </div>
 
         {errorMsg && (
-          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-start gap-2.5">
+          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold flex items-start gap-2.5">
             <span className="mt-0.5 shrink-0 font-black">!</span>
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleEmailSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-5">
           {mode === 'register' && (
-            <>
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-                  Full Name <span className="font-normal text-slate-400">(Optional)</span>
-                </label>
-                <div className="relative">
-                  <FiUser className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    placeholder="e.g. Murtala Maaruf"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-                  Phone Number
-                </label>
-                <div className="relative">
-                  <FiPhone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                  <input
-                    type="tel"
-                    placeholder="08012345678"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-              Email Address{' '}
-              <span className="font-normal text-slate-400">
-                {mode === 'register' ? '(Optional)' : '(or Phone)'}
-              </span>
-            </label>
-            <div className="relative">
-              <FiMail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-              <input
-                type="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
-              />
-            </div>
-          </div>
-
-          {mode === 'login' && !String(email || '').trim() && (
             <div>
-              <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-                Phone Number <span className="font-normal text-slate-400">(if not using Email)</span>
+              <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+                Full Name <span className="font-normal text-slate-400">(Optional)</span>
               </label>
               <div className="relative">
-                <FiPhone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <FiUser className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
                 <input
-                  type="tel"
-                  placeholder="08012345678"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
+                  type="text"
+                  placeholder="e.g. Murtala Maaruf"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full min-h-[52px] bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-12 pr-4 py-3.5 text-base outline-none transition-all"
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
-              {isPinOnlyMode ? '4-Digit PIN' : 'Password'}
+            <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+              Phone Number
             </label>
             <div className="relative">
-              <FiLock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+              <FiPhone className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                type="tel"
+                required
+                inputMode="tel"
+                placeholder="08012345678"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full min-h-[52px] bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-12 pr-4 py-3.5 text-base font-medium outline-none transition-all"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-2">
+              4-Digit PIN
+            </label>
+            <div className="relative">
+              <FiLock className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
                 required
-                inputMode={isPinOnlyMode ? 'numeric' : undefined}
-                maxLength={maxSecretLength}
-                placeholder={isPinOnlyMode ? '••••' : '••••••••'}
+                inputMode="numeric"
+                pattern="[0-9]{4}"
+                maxLength={4}
+                autoComplete="one-time-code"
+                placeholder="••••"
                 value={password}
-                onChange={(e) => handleSecretChange(e.target.value)}
-                className="w-full bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-10 pr-3.5 py-3 text-xs outline-none transition-all"
+                onChange={(e) => handlePinChange(e.target.value)}
+                onKeyDown={handlePinKeyDown}
+                className="w-full min-h-[54px] bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-12 pr-4 py-3.5 text-lg font-bold tracking-[0.35em] outline-none transition-all"
               />
             </div>
           </div>
@@ -389,7 +281,7 @@ export default function AuthPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 disabled:opacity-60 text-slate-950 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-all cursor-pointer shadow-sm"
+            className="w-full min-h-[54px] bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 disabled:opacity-60 text-slate-950 font-black text-sm uppercase tracking-wider py-4 rounded-xl transition-all cursor-pointer shadow-sm"
           >
             {submitting
               ? 'Processing...'
@@ -399,26 +291,8 @@ export default function AuthPage() {
           </button>
         </form>
 
-        <div className="relative py-0.5 flex items-center justify-center">
-          <div className="border-t border-slate-200 w-full" />
-          <span className="bg-white px-3.5 text-[10px] font-black uppercase tracking-widest text-slate-400">
-            Or
-          </span>
-          <div className="border-t border-slate-200 w-full" />
-        </div>
-
-        <div className="flex justify-center">
-          <GoogleLogin
-            onSuccess={handleGoogleSuccess}
-            onError={() => setErrorMsg('Google OAuth popup was closed or failed.')}
-            theme="outline"
-            shape="pill"
-            text={mode === 'login' ? 'signin_with' : 'signup_with'}
-          />
-        </div>
-
-        <div className="pt-3 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-          <FiShield className="text-emerald-600 shrink-0" size={13} />
+        <div className="pt-3 border-t border-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500">
+          <FiShield className="text-emerald-600 shrink-0" size={15} />
           <span>Protected wallet &amp; automated virtual account provisioning</span>
         </div>
       </div>
