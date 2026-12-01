@@ -12,6 +12,8 @@ const NETWORK_CONFIG = {
   airtel: { code: 'AIRTEL', numericId: 4 },
 };
 
+let schemaReadyPromise = null;
+
 export function toMoneyNumber(val) {
   const num = Number(val);
   if (!Number.isFinite(num)) return 0;
@@ -121,30 +123,41 @@ function extractLiveBasePrice(raw) {
   return 0;
 }
 
+function attachMarginPricing(plan, marginRate) {
+  const basePrice = toMoneyNumber(plan.basePrice);
+  const retailPrice = computeRetailPrice(basePrice, true, marginRate);
+  return {
+    ...plan,
+    basePrice,
+    retailPrice,
+    price: retailPrice,
+    marginPercent: Math.round(marginRate * 100),
+  };
+}
+
 function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = DATA_PROFIT_MARGIN_RATE) {
   const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
   const productCode = planId > 0 ? String(planId) : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
 
   const basePrice = extractLiveBasePrice(raw);
-  const retailPrice = computeRetailPrice(basePrice, true, marginRate);
   const fullName = buildPlanDisplayName(raw, productCode);
   const dataType = classifyPlanChannel(raw?.dataType || raw?.type || raw?.plan_type, fullName);
 
-  return {
-    id: productCode,
-    planId: planId > 0 ? planId : Number(productCode) || 0,
-    productCode,
-    name: fullName,
-    network: netInfo.key,
-    networkCode: netInfo.code,
-    networkId: netInfo.numericId,
-    dataType,
-    basePrice,
-    retailPrice,
-    price: retailPrice,
-    marginPercent: Math.round(marginRate * 100),
-  };
+  return attachMarginPricing(
+    {
+      id: productCode,
+      planId: planId > 0 ? planId : Number(productCode) || 0,
+      productCode,
+      name: fullName,
+      network: netInfo.key,
+      networkCode: netInfo.code,
+      networkId: netInfo.numericId,
+      dataType,
+      basePrice,
+    },
+    marginRate
+  );
 }
 
 async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
@@ -198,12 +211,115 @@ async function fetchLiveMelePlans(apiKey, marginRate) {
   return [];
 }
 
+async function ensureCatalogCacheTable(db) {
+  if (!db) return false;
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS meledata_catalog_cache (
+          cache_key TEXT PRIMARY KEY,
+          network TEXT NOT NULL,
+          data_type TEXT NOT NULL,
+          plans_json TEXT NOT NULL,
+          fetched_at INTEGER NOT NULL
+        )`
+      )
+      .run()
+      .then(() => true)
+      .catch(() => {
+        schemaReadyPromise = null;
+        return false;
+      });
+  }
+  return schemaReadyPromise;
+}
+
+async function persistLivePlansToD1(env, networkKey, dataType, plans) {
+  const db = env?.DB;
+  if (!db || !Array.isArray(plans) || plans.length === 0) return;
+
+  try {
+    const ready = await ensureCatalogCacheTable(db);
+    if (!ready) return;
+
+    const baseSnapshots = plans.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly);
+    const serialized = JSON.stringify(baseSnapshots);
+    const now = Date.now();
+    const scopedKey = `${networkKey}::${dataType}`;
+    const allKey = `${networkKey}::all`;
+
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(cache_key) DO UPDATE SET
+             plans_json = excluded.plans_json,
+             fetched_at = excluded.fetched_at`
+        )
+        .bind(scopedKey, networkKey, dataType, serialized, now),
+      db
+        .prepare(
+          `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+           VALUES (?, ?, 'all', ?, ?)
+           ON CONFLICT(cache_key) DO UPDATE SET
+             plans_json = excluded.plans_json,
+             fetched_at = excluded.fetched_at`
+        )
+        .bind(allKey, networkKey, serialized, now),
+    ]);
+  } catch {}
+}
+
+async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
+  const db = env?.DB;
+  if (!db) return [];
+
+  try {
+    const ready = await ensureCatalogCacheTable(db);
+    if (!ready) return [];
+
+    const scopedKey = `${networkKey}::${dataType}`;
+    const allKey = `${networkKey}::all`;
+    const row = await db
+      .prepare(
+        `SELECT plans_json
+         FROM meledata_catalog_cache
+         WHERE cache_key IN (?, ?)
+         ORDER BY CASE WHEN cache_key = ? THEN 0 ELSE 1 END, fetched_at DESC
+         LIMIT 1`
+      )
+      .bind(scopedKey, allKey, scopedKey)
+      .first();
+
+    if (!row?.plans_json) return [];
+    const parsed = JSON.parse(row.plans_json);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+
+    return parsed
+      .map((item, idx) => normalizeMelePlan(item, idx, networkKey, marginRate))
+      .filter((item) => item.planId > 0 && item.basePrice > 0 && item.retailPrice > 0);
+  } catch {
+    return [];
+  }
+}
+
 function matchesRequestedChannel(item, requestedType) {
   const type = String(requestedType || 'all').trim().toLowerCase();
   if (!type || type === 'all' || type === 'data') return true;
   if (item.dataType === type) return true;
   if (type === 'share' && (item.dataType === 'sme' || item.dataType === 'gifting')) return true;
   return false;
+}
+
+function filterAndSortForNetwork(plans, networkKey, dataType) {
+  const networkPlans = plans
+    .filter((item) => item.network === networkKey)
+    .sort((a, b) => a.retailPrice - b.retailPrice);
+
+  const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
+  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
+  return channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
 }
 
 export async function getCatalogPackages(networkParam, typeParam, env) {
@@ -219,16 +335,18 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
 
   const apiKey = String(env?.MELEDATA_API_KEY || '').trim();
   const livePlans = await fetchLiveMelePlans(apiKey, marginRate);
-  if (livePlans.length === 0) return [];
 
-  const networkPlans = livePlans
-    .filter((item) => item.network === netInfo.key)
-    .sort((a, b) => a.retailPrice - b.retailPrice);
-
-  const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
-  const finalItems =
-    channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
+  let finalItems = [];
+  if (livePlans.length > 0) {
+    finalItems = filterAndSortForNetwork(livePlans, netInfo.key, dataType);
+    if (finalItems.length > 0) {
+      await persistLivePlansToD1(env, netInfo.key, dataType, finalItems);
+    }
+  } else {
+    // Live MeleData API timed out or returned empty: read last live-persisted plans from D1
+    const persistedPlans = await readPersistedPlansFromD1(env, netInfo.key, dataType, marginRate);
+    finalItems = filterAndSortForNetwork(persistedPlans, netInfo.key, dataType);
+  }
 
   if (finalItems.length > 0) {
     memoryCatalogCache.set(cacheKey, { items: finalItems, ts: Date.now() });
