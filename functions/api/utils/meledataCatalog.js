@@ -3,7 +3,7 @@ const CACHE_TTL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 4_000;
 
 export const MELEDATA_BASE_URL = 'https://api.meledata.ng/api/v1/developer';
-export const DATA_MARGIN_RATE = 0.5; // 50% markup on all data plans; 0% on airtime
+export const DATA_PROFIT_MARGIN_RATE = 0.5; // 50% profit margin on all data plans; 0% on airtime
 
 const NETWORK_CONFIG = {
   mtn: { code: 'MTN', numericId: 1 },
@@ -102,21 +102,31 @@ export function toMoneyNumber(val) {
 export function computeRetailPrice(basePrice, isData = true) {
   const cleanBase = toMoneyNumber(basePrice);
   if (cleanBase <= 0) return 0;
-  return isData ? toMoneyNumber(cleanBase * (1 + DATA_MARGIN_RATE)) : cleanBase;
+  return isData ? toMoneyNumber(cleanBase * (1 + DATA_PROFIT_MARGIN_RATE)) : cleanBase;
+}
+
+function networkEntry(key) {
+  return { key, ...NETWORK_CONFIG[key] };
+}
+
+function matchNetworkKeyword(value) {
+  const s = String(value ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes('9mobile') || s.includes('etisalat') || s === '3') return '9mobile';
+  if (s.includes('airtel') || s === '4') return 'airtel';
+  if (s.includes('glo') || s === '2') return 'glo';
+  if (s.includes('mtn') || s === '1') return 'mtn';
+  return null;
 }
 
 export function resolveMeleNetwork(networkParam) {
   if (typeof networkParam === 'number') {
-    if (networkParam === 2) return { key: 'glo', ...NETWORK_CONFIG.glo };
-    if (networkParam === 3) return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
-    if (networkParam === 4) return { key: 'airtel', ...NETWORK_CONFIG.airtel };
-    return { key: 'mtn', ...NETWORK_CONFIG.mtn };
+    if (networkParam === 2) return networkEntry('glo');
+    if (networkParam === 3) return networkEntry('9mobile');
+    if (networkParam === 4) return networkEntry('airtel');
+    return networkEntry('mtn');
   }
-  const key = String(networkParam || 'mtn').trim().toLowerCase();
-  if (key.includes('9mobile') || key.includes('etisalat') || key === '3') return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
-  if (key.includes('airtel') || key === '4') return { key: 'airtel', ...NETWORK_CONFIG.airtel };
-  if (key.includes('glo') || key === '2') return { key: 'glo', ...NETWORK_CONFIG.glo };
-  return { key: 'mtn', ...NETWORK_CONFIG.mtn };
+  return networkEntry(matchNetworkKeyword(networkParam) || 'mtn');
 }
 
 function inferNetworkFromPlan(raw, fallbackNetwork = 'mtn') {
@@ -129,15 +139,11 @@ function inferNetworkFromPlan(raw, fallbackNetwork = 'mtn') {
     raw?.network_id ??
     raw?.networkId;
 
-  if (explicitNet !== undefined && explicitNet !== null && String(explicitNet).trim() !== '') {
-    return resolveMeleNetwork(explicitNet);
-  }
+  const explicitMatch = matchNetworkKeyword(explicitNet);
+  if (explicitMatch) return networkEntry(explicitMatch);
 
-  const label = String(raw?.name || raw?.plan_name || raw?.title || '').toLowerCase();
-  if (label.includes('9mobile') || label.includes('etisalat')) return { key: '9mobile', ...NETWORK_CONFIG['9mobile'] };
-  if (label.includes('airtel')) return { key: 'airtel', ...NETWORK_CONFIG.airtel };
-  if (label.includes('glo')) return { key: 'glo', ...NETWORK_CONFIG.glo };
-  if (label.includes('mtn')) return { key: 'mtn', ...NETWORK_CONFIG.mtn };
+  const labelMatch = matchNetworkKeyword(raw?.name || raw?.plan_name || raw?.title || '');
+  if (labelMatch) return networkEntry(labelMatch);
 
   return resolveMeleNetwork(fallbackNetwork);
 }
@@ -151,6 +157,15 @@ function classifyPlanChannel(rawType, rawName) {
   return 'data';
 }
 
+function buildPlanDisplayName(raw, productCode) {
+  const rawName = String(raw?.name || raw?.plan_name || raw?.title || raw?.size || '').trim();
+  const validity = String(raw?.validity || raw?.duration || '').trim();
+  if (validity && !rawName.toLowerCase().includes(validity.toLowerCase())) {
+    return `${rawName} - ${validity}`;
+  }
+  return rawName || `Plan #${productCode}`;
+}
+
 function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
   const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
@@ -160,13 +175,7 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
     raw?.basePrice ?? raw?.reseller_price ?? raw?.price ?? raw?.amount ?? raw?.cost ?? 0
   );
   const retailPrice = computeRetailPrice(basePrice, true);
-
-  const rawName = String(raw?.name || raw?.plan_name || raw?.title || raw?.size || '').trim();
-  const validity = String(raw?.validity || raw?.duration || '').trim();
-  const fullName = validity && !rawName.toLowerCase().includes(validity.toLowerCase())
-    ? `${rawName} - ${validity}`
-    : (rawName || `Plan #${productCode}`);
-
+  const fullName = buildPlanDisplayName(raw, productCode);
   const dataType = classifyPlanChannel(raw?.dataType || raw?.type || raw?.plan_type, fullName);
 
   return {
@@ -181,7 +190,7 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn') {
     basePrice,
     retailPrice,
     price: retailPrice,
-    marginPercent: Math.round(DATA_MARGIN_RATE * 100),
+    marginPercent: Math.round(DATA_PROFIT_MARGIN_RATE * 100),
   };
 }
 
@@ -202,6 +211,14 @@ async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = REQUEST_TIMEO
   }
 }
 
+function extractPlanArray(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.plans)) return payload.plans;
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.data?.plans)) return payload.data.plans;
+  return [];
+}
+
 async function fetchLiveMelePlans(apiKey) {
   if (!apiKey) return [];
   const authHeaders = {
@@ -217,16 +234,7 @@ async function fetchLiveMelePlans(apiKey) {
 
   for (const url of candidateUrls) {
     const payload = await fetchJsonWithTimeout(url, authHeaders, REQUEST_TIMEOUT_MS);
-    const list = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.plans)
-        ? payload.plans
-        : Array.isArray(payload?.data)
-          ? payload.data
-          : Array.isArray(payload?.data?.plans)
-            ? payload.data.plans
-            : [];
-
+    const list = extractPlanArray(payload);
     if (list.length > 0) {
       return list
         .map((item, idx) => normalizeMelePlan(item, idx))
