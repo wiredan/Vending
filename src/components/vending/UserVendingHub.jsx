@@ -527,7 +527,7 @@ export default function UserVendingHub() {
         setVoucherReceipt(null);
         setVoucherListReceipts([]);
 
-        const { isVoucherTab, payload } = buildPurchasePayload(effectivePhone, uid);
+        const { payload } = buildPurchasePayload(effectivePhone, uid);
 
         try {
             const res = await fetch('/api/vending/purchase', {
@@ -599,4 +599,330 @@ export default function UserVendingHub() {
     if (isBooting) {
         return (
             <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center ${ui.bg} rounded-3xl border ${ui.border}`}>
-                <div className="text-center space-y
+                <div className="text-center space-y-3">
+                    <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Secure Vending Node...</p>
+                </div>
+            </div>
+        );
+    }
+
+    const isOk = vendingStatus.startsWith('✅');
+
+    return (
+        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-7 font-sans transition-colors duration-200 rounded-3xl ${ui.bg}`}>
+            <header className={`mb-6 pb-5 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                    <button
+                        type="button"
+                        onClick={() => navigate(-1)}
+                        className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
+                            isW ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50' : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:bg-slate-800'
+                        }`}
+                    >
+                        <FiArrowLeft size={15} />
+                        <span className="hidden sm:inline">Back</span>
+                    </button>
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                            <h1 className="text-lg sm:text-xl font-black tracking-tight text-amber-500 flex items-center gap-2">
+                                <span className={`p-1.5 rounded-lg border ${
+                                    isW ? 'bg-amber-50 border-amber-200/80 text-amber-600' : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
+                                }`}>
+                                    <FiSmartphone size={16} />
+                                </span>
+                                Universal Vending &amp; Voucher Hub
+                            </h1>
+                            <span className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                                isW ? 'bg-emerald-50/90 text-emerald-700 border-emerald-200/80' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                            }`}>
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                Instant Fulfillment
+                            </span>
+                        </div>
+                        <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
+                            Multi-network airtime, SME/Gifting data bundles, and instant E-PIN voucher fulfillment.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                    {isAdminUser && (
+                        <button
+                            type="button"
+                            onClick={() => navigate('/vending-team')}
+                            className="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-xs transition-all cursor-pointer"
+                        >
+                            Team
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setTheme(isW ? 'dark' : 'white')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border cursor-pointer shrink-0 transition-all hover:border-amber-500/70 ${
+                            isW ? 'bg-white border-slate-200/90 text-slate-700 shadow-2xs hover:bg-slate-50' : 'bg-slate-900/90 border-slate-800 text-amber-400 hover:bg-slate-800'
+                        }`}
+                    >
+                        {isW ? <FiMoon size={14} /> : <FiSun size={14} />}
+                        <span className="hidden sm:inline">{isW ? 'Dark' : 'Light'}</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => { logout(); navigate('/login'); }}
+                        className={`p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                            isW ? 'bg-white border-slate-200/90 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/40' : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:text-rose-400 hover:border-rose-500/40 hover:bg-rose-950/20'
+                        }`}
+                        title="Sign Out"
+                    >
+                        <FiLogOut size={14} />
+                    </button>
+                </div>
+            </header>
+
+            <div className="space-y-3 mb-5">
+                <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${
+                    isW ? 'bg-slate-100/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/90'
+                }`}>
+                    {NETWORKS.map((n) => {
+                        const isSelected = selectedNetwork === n.id;
+                        return (
+                            <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => setSelectedNetwork(n.id)}
+                                className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-all whitespace-nowrap shrink-0 ${
+                                    isSelected
+                                        ? `${n.color} ${n.border} shadow-sm`
+                                        : (isW ? 'bg-white/80 text-slate-700 border-transparent hover:bg-white hover:border-slate-200' : 'bg-slate-900/60 text-slate-300 border-transparent hover:bg-slate-900 hover:border-slate-800')
+                                }`}
+                            >
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-current opacity-80' : 'bg-amber-400'}`} />
+                                {n.name}
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {activeTab === 'data' && currentNet.types && (
+                    <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-2xl border ${
+                        isW ? 'bg-white/90 border-slate-200/80' : 'bg-slate-900/75 border-slate-800/85'
+                    }`}>
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
+                            <span className="text-[11px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 shrink-0 pr-1">
+                                <FiLayers size={13} /> Channel:
+                            </span>
+                            {currentNet.types.map((t) => {
+                                const isRouteAvail = t.available !== false;
+                                const isActive = selectedDataType === t.id;
+                                return (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setSelectedDataType(t.id)}
+                                        className={`px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                            isActive
+                                                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-2xs'
+                                                : isRouteAvail
+                                                    ? (isW ? 'bg-slate-50 text-slate-700 border-slate-200/90 hover:border-amber-400/70 hover:bg-amber-50/50' : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:border-amber-500/40')
+                                                    : (isW ? 'bg-slate-100 text-slate-400 border-slate-200/70' : 'bg-slate-900/60 text-slate-500 border-slate-800/80')
+                                        }`}
+                                    >
+                                        <span>{t.label}</span>
+                                        {!isRouteAvail && (
+                                            <span className={`text-[9px] font-bold normal-case px-1.5 py-0.5 rounded-md ${
+                                                isW ? 'bg-slate-200/80 text-slate-600' : 'bg-slate-800 text-slate-400'
+                                            }`}>
+                                                {t.reason || 'Not available'}
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {activeTab === 'data' && !currentRouteStatus.available && (
+                <div className={`mb-5 px-4 py-3 rounded-2xl border text-xs font-medium flex items-center gap-2.5 ${
+                    isW ? 'bg-amber-50/90 border-amber-200/90 text-amber-900' : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+                }`}>
+                    <FiShield className="text-amber-500 shrink-0" size={15} />
+                    <span>
+                        <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
+                        {currentRouteStatus.reason || 'Not available'}
+                    </span>
+                </div>
+            )}
+
+            {vendingStatus && (
+                <div className={`mb-5 p-4 sm:p-5 rounded-2xl border flex items-start gap-3.5 transition-all ${
+                    isOk
+                        ? (isW ? 'bg-emerald-50/90 border-emerald-200/90 shadow-sm' : 'bg-emerald-950/35 border-emerald-500/35 shadow-lg')
+                        : (isW ? 'bg-amber-50/90 border-amber-200/90 shadow-sm' : 'bg-amber-950/35 border-amber-500/35 shadow-lg')
+                }`}>
+                    <div className={`p-2.5 rounded-xl shrink-0 ${isOk ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'}`}>
+                        {isOk ? <FiAward size={18} /> : <FiZap size={18} />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
+                            isOk ? (isW ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-500/20 text-emerald-300') : (isW ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300')
+                        }`}>
+                            {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
+                        </span>
+                        <h4 className={`text-sm font-black mt-1 ${isOk ? (isW ? 'text-emerald-950' : 'text-emerald-200') : (isW ? 'text-amber-950' : 'text-amber-200')}`}>
+                            {isOk ? 'Transaction Completed Successfully' : 'Notice Alert'}
+                        </h4>
+                        <p className={`text-xs mt-1 leading-relaxed break-words ${isOk ? (isW ? 'text-emerald-800' : 'text-emerald-200/85') : (isW ? 'text-amber-800' : 'text-amber-200/85')}`}>
+                            {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setVendingStatus('')}
+                        className={`text-xs font-bold px-2.5 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                            isW ? 'text-slate-500 hover:bg-white/80 hover:text-slate-800' : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
+                        }`}
+                        title="Dismiss"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                <div className="lg:col-span-4">
+                    <VendingWalletCard
+                        cardBg={ui.card}
+                        innerCardBg={ui.inner}
+                        textSub={ui.sub}
+                        isWhite={isW}
+                        walletBalance={walletBalance}
+                        virtualAccount={virtualAccount}
+                        onOpenModal={() => setShowModal(true)}
+                    />
+                </div>
+                <div className="lg:col-span-8">
+                    <VendingFormTab
+                        cardBg={ui.card}
+                        innerCardBg={ui.inner}
+                        textSub={ui.sub}
+                        inputBg={ui.input}
+                        tabContainerBg={ui.tab}
+                        activeTab={activeTab}
+                        setActiveTab={setActiveTab}
+                        canPrintVouchers={true}
+                        selectedNetwork={selectedNetwork}
+                        selectedPackage={selectedPackage}
+                        setSelectedPackage={setSelectedPackage}
+                        loadingCatalog={loadingCatalog}
+                        filteredPackages={filteredPackages}
+                        airtimeAmount={airtimeAmount}
+                        setAirtimeAmount={setAirtimeAmount}
+                        voucherType={voucherType}
+                        setVoucherType={setVoucherType}
+                        setSelectedVoucherPackage={setSelectedVoucherPackage}
+                        selectedVoucherPackage={selectedVoucherPackage}
+                        voucherDenominations={voucherDenominations}
+                        voucherQuantity={voucherQuantity}
+                        setVoucherQuantity={setVoucherQuantity}
+                        recipientPhone={recipientPhone}
+                        setRecipientPhone={setRecipientPhone}
+                        handlePurchase={handlePurchase}
+                        vendingStatus={vendingStatus}
+                        voucherListReceipts={voucherListReceipts}
+                        voucherReceipt={voucherReceipt}
+                    />
+                </div>
+            </div>
+
+            {pendingPurchaseEvent && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+                    <div className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-5 ${ui.card}`}>
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                                    <FiSmartphone size={12} /> Confirm Recipient Number
+                                </span>
+                                <h3 className="text-lg font-black tracking-tight mt-2">Verify Number Before Delivery</h3>
+                                <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
+                                    Check that the recipient phone number below is accurate or edit it before proceeding.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleCancelPhoneConfirm}
+                                className={`text-xs font-bold px-2.5 py-1.5 rounded-xl cursor-pointer transition-colors ${
+                                    isW ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                                }`}
+                                title="Cancel"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${ui.inner}`}>
+                            <div className="flex items-center justify-between gap-2">
+                                <span className={`text-[10px] font-black uppercase tracking-widest ${ui.sub}`}>
+                                    Recipient Phone ({currentNet.name})
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditingConfirmPhone(prev => !prev)}
+                                    className="text-xs font-extrabold text-amber-500 hover:text-amber-400 underline underline-offset-4 cursor-pointer"
+                                >
+                                    {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
+                                </button>
+                            </div>
+
+                            {isEditingConfirmPhone ? (
+                                <input
+                                    type="tel"
+                                    value={confirmPhoneValue}
+                                    onChange={(e) => setConfirmPhoneValue(e.target.value)}
+                                    placeholder="08012345678"
+                                    autoFocus
+                                    className={`w-full rounded-2xl border px-4 py-3 text-2xl sm:text-3xl font-black tracking-wider outline-none transition-all ${ui.input}`}
+                                />
+                            ) : (
+                                <div className="text-2xl sm:text-3xl font-black tracking-wider break-all py-1">
+                                    {confirmPhoneValue || '—'}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                onClick={handleCancelPhoneConfirm}
+                                className={`w-full py-3.5 px-4 rounded-2xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
+                                    isW ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                                }`}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleConfirmPhoneAndProceed}
+                                className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer shadow-sm transition-all"
+                            >
+                                Proceed
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            <VendingModalKYC
+                showModal={showModal}
+                onClose={() => setShowModal(false)}
+                isWhite={isW}
+                textSub={ui.sub}
+                tabContainerBg={ui.tab}
+                idType={idType}
+                setIdType={setIdType}
+                handleGenerateVirtualAccount={handleGenerateVirtualAccount}
+            />
+        </div>
+    );
+}
