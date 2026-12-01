@@ -1,7 +1,7 @@
 import { getCatalogPackages } from './utils/meledataCatalog.js';
 import { jsonResponse } from './auth/_helpers.js';
 
-const CORS_HEADERS = {
+const CORS_HEADERS == {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
