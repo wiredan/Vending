@@ -4,6 +4,26 @@ import {
   signToken,
   formatPublicUser,
 } from '../../functions/api/auth/_helpers.js';
+import { getCatalogPackages } from '../../functions/api/utils/meledataCatalog.js';
+import * as purchaseModule from '../../functions/api/vending/purchase.js';
+
+const VENDING_CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
+};
+
+function withVendingCors(response) {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(VENDING_CORS_HEADERS)) {
+    headers.set(key, value);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 async function fetchRecentSuccessfulTransactions(secretKey, perPage = 100) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1431,6 +1451,57 @@ async function handleWalletSyncRequest(request, env) {
   });
 }
 
+async function handlePackagesRequest(request, env) {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
+  }
+
+  if (request.method !== 'GET') {
+    return withVendingCors(jsonResponse({ success: false, error: 'Method not allowed', packages: [] }, 405));
+  }
+
+  const url = new URL(request.url);
+  const network = String(url.searchParams.get('network') || 'mtn').trim().toLowerCase();
+  const type = String(url.searchParams.get('type') || 'all').trim().toLowerCase();
+
+  const packages = await getCatalogPackages(network, type, env);
+  return withVendingCors(
+    jsonResponse({
+      success: true,
+      network,
+      type,
+      packages,
+    })
+  );
+}
+
+async function handleVendingPurchaseRequest(request, env, ctx) {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
+  }
+
+  const handler =
+    typeof purchaseModule?.onRequestPost === 'function'
+      ? purchaseModule.onRequestPost
+      : typeof purchaseModule?.handlePurchase === 'function'
+        ? purchaseModule.handlePurchase
+        : typeof purchaseModule?.default === 'function'
+          ? purchaseModule.default
+          : null;
+
+  if (!handler) {
+    return withVendingCors(
+      jsonResponse({ success: false, error: 'Purchase handler not exported in purchase.js.' }, 500)
+    );
+  }
+
+  const res = await handler({ request, env, ctx });
+  if (res instanceof Response) {
+    return withVendingCors(res);
+  }
+  return withVendingCors(jsonResponse(res ?? { success: false, error: 'Invalid purchase response.' }));
+}
+
 export default {
   async scheduled(_event, env, ctx) {
     if (ctx && typeof ctx.waitUntil === 'function') {
@@ -1440,8 +1511,34 @@ export default {
     }
   },
 
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    if (url.pathname === '/api/packages') {
+      try {
+        return await handlePackagesRequest(request, env);
+      } catch (err) {
+        return withVendingCors(
+          jsonResponse(
+            { success: false, error: err?.message || 'Failed to load packages.', packages: [] },
+            500
+          )
+        );
+      }
+    }
+
+    if (url.pathname === '/api/vending/purchase') {
+      try {
+        return await handleVendingPurchaseRequest(request, env, ctx);
+      } catch (err) {
+        return withVendingCors(
+          jsonResponse(
+            { success: false, error: err?.message || 'Failed to process vending purchase.' },
+            500
+          )
+        );
+      }
+    }
 
     if (
       url.pathname === '/api/wallet/create-virtual-account' ||
