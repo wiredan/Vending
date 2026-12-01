@@ -38,6 +38,10 @@ export default function VendingFormTab({
     voucherReceipt
 }) {
     const isProcessing = vendingStatus?.startsWith('Processing');
+    const safePackages = Array.isArray(filteredPackages) ? filteredPackages : [];
+    const safeVoucherDenominations = Array.isArray(voucherDenominations) ? voucherDenominations : [];
+    const safeVoucherListReceipts = Array.isArray(voucherListReceipts) ? voucherListReceipts : [];
+    const safeNetwork = String(selectedNetwork || 'mtn');
 
     // Enforce airtime-only voucher mode whenever the Print E-PIN tab is active
     useEffect(() => {
@@ -89,7 +93,7 @@ export default function VendingFormTab({
                 {activeTab === 'data' && (
                     <div>
                         <label className={`block text-[10px] font-bold uppercase ${textSub} mb-1`}>
-                            Select {selectedNetwork.toUpperCase()} Bundle
+                            Select {safeNetwork.toUpperCase()} Bundle
                         </label>
                         <select
                             value={selectedPackage}
@@ -99,15 +103,18 @@ export default function VendingFormTab({
                             <option value="">
                                 {loadingCatalog
                                     ? 'Loading live bundles...'
-                                    : filteredPackages.length > 0
+                                    : safePackages.length > 0
                                     ? '-- Choose Data Plan --'
                                     : '-- No plans available for this route --'}
                             </option>
-                            {filteredPackages.map((pkg, idx) => (
-                                <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
-                                    {hideVendor(pkg.name)}{Number.isFinite(Number(pkg.retailPrice)) && Number(pkg.retailPrice) > 0 ? ` — ₦${Number(pkg.retailPrice).toLocaleString()}` : ''}
-                                </option>
-                            ))}
+                            {safePackages.map((pkg, idx) => {
+                                const displayPrice = Number(pkg?.retailPrice ?? pkg?.price ?? 0);
+                                return (
+                                    <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
+                                        {hideVendor(pkg.name)}{Number.isFinite(displayPrice) && displayPrice > 0 ? ` — ₦${displayPrice.toLocaleString()}` : ''}
+                                    </option>
+                                );
+                            })}
                         </select>
                     </div>
                 )}
@@ -150,7 +157,7 @@ export default function VendingFormTab({
                                     className={`w-full ${inputBg} border focus:border-emerald-500 rounded-xl px-3 py-2.5 text-xs outline-none cursor-pointer`}
                                 >
                                     <option value="">-- Choose Denomination --</option>
-                                    {voucherDenominations.map((v, idx) => (
+                                    {safeVoucherDenominations.map((v, idx) => (
                                         <option key={idx} value={v.productCode}>
                                             {hideVendor(v.name)}
                                         </option>
@@ -167,7 +174,7 @@ export default function VendingFormTab({
                                     min="1"
                                     max="50"
                                     value={voucherQuantity}
-                                    onChange={(e) => setVoucherQuantity(Math.max(1, Math.min(50, Number(e.target.value))))}
+                                    onChange={(e) => setVoucherQuantity(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
                                     className={`w-full ${inputBg} border focus:border-emerald-500 rounded-xl px-3 py-2.5 text-xs font-bold outline-none`}
                                 />
                             </div>
@@ -227,11 +234,11 @@ export default function VendingFormTab({
             </form>
 
             {/* Printable Multi-Voucher Grid */}
-            {voucherListReceipts.length > 0 && (
+            {safeVoucherListReceipts.length > 0 && (
                 <div className="mt-6 space-y-4">
                     <div className="flex items-center justify-between border-b border-slate-700/30 pb-2">
                         <span className="text-xs font-black uppercase text-emerald-500">
-                            Generated Airtime E-PIN Slips ({voucherListReceipts.length})
+                            Generated Airtime E-PIN Slips ({safeVoucherListReceipts.length})
                         </span>
                         <button
                             type="button"
@@ -242,7 +249,7 @@ export default function VendingFormTab({
                         </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {voucherListReceipts.map((v, idx) => (
+                        {safeVoucherListReceipts.map((v, idx) => (
                             <div
                                 key={idx}
                                 className="p-4 bg-white text-slate-950 rounded-2xl border-2 border-dashed border-emerald-600 font-mono text-xs shadow-md"
@@ -275,7 +282,7 @@ export default function VendingFormTab({
             )}
 
             {/* Legacy Single Printable Voucher Slip */}
-            {voucherReceipt && voucherListReceipts.length === 0 && (
+            {voucherReceipt && safeVoucherListReceipts.length === 0 && (
                 <div className="mt-6 p-5 bg-white text-slate-950 rounded-2xl border-2 border-dashed border-slate-400 font-mono text-xs shadow-2xl">
                     <div className="text-center border-b border-slate-300 pb-3 mb-3">
                         <h4 className="font-black text-sm uppercase">Wiredan E-PIN Voucher</h4>
