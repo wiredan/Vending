@@ -1,5 +1,5 @@
 import { jsonResponse } from '../auth/_helpers.js';
-import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_MARGIN_RATE } from './utils/meledataCatalog.js';
+import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_MARGIN_RATE } from '../utils/meledataCatalog.js';
 
 function maskGateway(val) {
   return String(val || '')
