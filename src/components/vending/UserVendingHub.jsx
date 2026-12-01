@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiSmartphone, FiSun, FiMoon, FiZap, FiLayers, FiArrowLeft, FiAward, FiLogOut, FiShield } from 'react-icons/fi';
+import { FiSmartphone, FiSun, FiMoon, FiZap, FiLayers, FiArrowLeft, FiAward, FiLogOut, FiShield, FiGlobe, FiCheckCircle } from 'react-icons/fi';
 import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
@@ -109,6 +109,14 @@ function extractUserVirtualAccount(u) {
     return null;
 }
 
+function isHidden110MbOneDayPlan(pkg) {
+    const text = `${pkg?.name || ''} ${pkg?.plan_name || ''} ${pkg?.title || ''} ${pkg?.size || ''} ${pkg?.validity || ''}`
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    return /\b110\s*mb\b/.test(text) && /\b1\s*day\b/.test(text);
+}
+
 function normPkg(pkg, i) {
     const name = hideVendor(String(pkg?.name || pkg?.plan_name || pkg?.title || '').replace(/=\s*₦?\d[\d,]*(?:\.\d+)?/gi, '').trim());
     const productCode = String(pkg?.productCode || pkg?.product_code || pkg?.plan_code || pkg?.variation_code || pkg?.code || pkg?.id || name || `pkg-${i}`).trim();
@@ -121,14 +129,20 @@ function normPkg(pkg, i) {
     };
 }
 
+function sanitizePackageList(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(item => !isHidden110MbOneDayPlan(item)).map(normPkg);
+}
+
 function readPersistedRoutePackages(network, dataType) {
     const stored = vendingCache.get(`pkgs_${network}_${dataType}`, null, 'shared_catalog');
-    return Array.isArray(stored) && stored.length > 0 ? stored.map(normPkg) : [];
+    return Array.isArray(stored) && stored.length > 0 ? sanitizePackageList(stored) : [];
 }
 
 function writePersistedRoutePackages(network, dataType, items) {
-    if (Array.isArray(items) && items.length > 0) {
-        vendingCache.set(`pkgs_${network}_${dataType}`, items, 'shared_catalog');
+    const clean = sanitizePackageList(items);
+    if (clean.length > 0) {
+        vendingCache.set(`pkgs_${network}_${dataType}`, clean, 'shared_catalog');
     }
 }
 
@@ -141,7 +155,7 @@ function findAnyCachedNetworkPackages(network, memoryCache) {
     ];
     for (const typeId of candidateTypes) {
         const mem = memoryCache?.current?.get(`${network}::${typeId}`)?.items;
-        if (Array.isArray(mem) && mem.length > 0) return mem.map(normPkg);
+        if (Array.isArray(mem) && mem.length > 0) return sanitizePackageList(mem);
         const persisted = readPersistedRoutePackages(network, typeId);
         if (persisted.length > 0) return persisted;
     }
@@ -158,7 +172,7 @@ async function requestPackagesEndpoint(network, dataType) {
         const payload = await res.json().catch(() => []);
         if (!res.ok) return null;
         const list = Array.isArray(payload) ? payload : (Array.isArray(payload?.packages) ? payload.packages : []);
-        return list.map(normPkg);
+        return sanitizePackageList(list);
     } catch {
         return null;
     }
@@ -179,13 +193,13 @@ async function fetchNetworkPackages(network, dataType, memoryCache) {
 function buildUiTheme(isW) {
     return {
         bg: isW
-            ? 'bg-gradient-to-b from-slate-50 via-white to-amber-50/40 text-slate-900 ring-1 ring-slate-200/80 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.08)]'
-            : 'bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white ring-1 ring-slate-800/90 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.75)]',
-        border: isW ? 'border-slate-200/80' : 'border-slate-800/80',
+            ? 'bg-gradient-to-br from-slate-100/80 via-white to-amber-50/50 text-slate-900 ring-1 ring-slate-200/90 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.10)]'
+            : 'bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white ring-1 ring-slate-800/90 shadow-[0_28px_70px_-18px_rgba(0,0,0,0.82)]',
+        border: isW ? 'border-slate-200/85' : 'border-slate-800/85',
         card: isW
-            ? 'bg-white/95 backdrop-blur-xl border-slate-200/80 shadow-[0_8px_30px_-10px_rgba(15,23,42,0.06)]'
-            : 'bg-slate-900/90 backdrop-blur-xl border-slate-800/80 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.6)]',
-        inner: isW ? 'bg-slate-50/90 border-slate-200/80' : 'bg-slate-950/80 border-slate-800/80',
+            ? 'bg-white/95 backdrop-blur-xl border-slate-200/85 shadow-[0_12px_34px_-12px_rgba(15,23,42,0.08)]'
+            : 'bg-slate-900/90 backdrop-blur-xl border-slate-800/85 shadow-[0_16px_42px_-14px_rgba(0,0,0,0.68)]',
+        inner: isW ? 'bg-slate-50/90 border-slate-200/85' : 'bg-slate-950/85 border-slate-800/85',
         sub: isW ? 'text-slate-600' : 'text-slate-400',
         input: isW
             ? 'bg-white border-slate-300 text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
@@ -294,9 +308,11 @@ export default function UserVendingHub() {
         const sameNetFallbackItems = (!Array.isArray(cachedEntry?.items) || cachedEntry.items.length === 0) && persistedItems.length === 0
             ? findAnyCachedNetworkPackages(selectedNetwork, routeCatalogCacheRef)
             : [];
-        const initialItems = Array.isArray(cachedEntry?.items) && cachedEntry.items.length > 0
-            ? cachedEntry.items
-            : (persistedItems.length > 0 ? persistedItems : sameNetFallbackItems);
+        const initialItems = sanitizePackageList(
+            Array.isArray(cachedEntry?.items) && cachedEntry.items.length > 0
+                ? cachedEntry.items
+                : (persistedItems.length > 0 ? persistedItems : sameNetFallbackItems)
+        );
         const hasCachedItems = initialItems.length > 0;
         const hasFreshCache = cachedEntry && (Date.now() - cachedEntry.ts) < CATALOG_CACHE_TTL_MS;
 
@@ -325,10 +341,11 @@ export default function UserVendingHub() {
             try {
                 const resolvedPkgs = await fetchNetworkPackages(selectedNetwork, selectedDataType, routeCatalogCacheRef);
                 if (!cancelled && Array.isArray(resolvedPkgs)) {
-                    const nextList = resolvedPkgs.length > 0 || !hasCachedItems ? resolvedPkgs : initialItems;
-                    if (resolvedPkgs.length > 0) {
-                        routeCatalogCacheRef.current.set(cacheKey, { items: resolvedPkgs, ts: Date.now() });
-                        writePersistedRoutePackages(selectedNetwork, selectedDataType, resolvedPkgs);
+                    const cleanResolved = sanitizePackageList(resolvedPkgs);
+                    const nextList = cleanResolved.length > 0 || !hasCachedItems ? cleanResolved : initialItems;
+                    if (cleanResolved.length > 0) {
+                        routeCatalogCacheRef.current.set(cacheKey, { items: cleanResolved, ts: Date.now() });
+                        writePersistedRoutePackages(selectedNetwork, selectedDataType, cleanResolved);
                     }
                     setPackages(nextList);
                     setSelectedPackage(prev => (prev && nextList.some(p => p.productCode === prev || p.name === prev) ? prev : ''));
@@ -586,7 +603,7 @@ export default function UserVendingHub() {
         setIsEditingConfirmPhone(false);
     };
 
-    const filteredPackages = useMemo(() => packages.map(normPkg), [packages]);
+    const filteredPackages = useMemo(() => sanitizePackageList(packages), [packages]);
     const voucherDenominations = useMemo(
         () => [100, 200, 500, 1000].map(amt => ({ productCode: `${selectedNetwork}-${amt}`, name: `${selectedNetwork.toUpperCase()} ₦${amt} PIN` })),
         [selectedNetwork]
@@ -610,7 +627,7 @@ export default function UserVendingHub() {
     const isOk = vendingStatus.startsWith('✅');
 
     return (
-        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-7 font-sans transition-colors duration-200 rounded-3xl ${ui.bg}`}>
+        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-3xl ${ui.bg}`}>
             <header className={`mb-6 pb-5 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
                 <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                     <button
@@ -625,11 +642,11 @@ export default function UserVendingHub() {
                     </button>
                     <div className="min-w-0">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                            <h1 className="text-lg sm:text-xl font-black tracking-tight text-amber-500 flex items-center gap-2">
-                                <span className={`p-1.5 rounded-lg border ${
+                            <h1 className="text-lg sm:text-2xl font-black tracking-tight text-amber-500 flex items-center gap-2">
+                                <span className={`p-1.5 rounded-xl border ${
                                     isW ? 'bg-amber-50 border-amber-200/80 text-amber-600' : 'bg-amber-500/10 border-amber-500/25 text-amber-400'
                                 }`}>
-                                    <FiSmartphone size={16} />
+                                    <FiSmartphone size={17} />
                                 </span>
                                 Universal Vending &amp; Voucher Hub
                             </h1>
@@ -640,7 +657,7 @@ export default function UserVendingHub() {
                                 Instant Fulfillment
                             </span>
                         </div>
-                        <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
+                        <p className={`text-xs sm:text-sm mt-1 leading-relaxed ${ui.sub}`}>
                             Multi-network airtime, SME/Gifting data bundles, and instant E-PIN voucher fulfillment.
                         </p>
                     </div>
@@ -678,6 +695,34 @@ export default function UserVendingHub() {
                     </button>
                 </div>
             </header>
+
+            {/* Flagship Marketplace Strip */}
+            <div className={`mb-5 px-4 py-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                isW ? 'bg-white/90 border-slate-200/85 shadow-2xs' : 'bg-slate-900/75 border-slate-800/85'
+            }`}>
+                <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                    <span className="font-black uppercase tracking-wider text-amber-500">
+                        DATAPURCHASE.UK
+                    </span>
+                    <span className={ui.sub}>&bull;</span>
+                    <span className={`font-semibold ${ui.sub}`}>
+                        Smart. Secure. Seamless. Instant Connectivity
+                    </span>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] font-bold">
+                    <span className={`inline-flex items-center gap-1 ${isW ? 'text-emerald-700' : 'text-emerald-300'}`}>
+                        <FiCheckCircle size={12} /> Automated Settlement
+                    </span>
+                    <a
+                        href="https://datapurchase.uk"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-amber-500 hover:text-amber-400 underline underline-offset-2"
+                    >
+                        <FiGlobe size={12} /> datapurchase.uk
+                    </a>
+                </div>
+            </div>
 
             <div className="space-y-3 mb-5">
                 <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${
