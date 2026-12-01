@@ -1088,7 +1088,17 @@ export default {
       }
     }
 
-    if (env?.ASSETS) return env.ASSETS.fetch(request);
+    if (env?.ASSETS) {
+      const isPwaAsset =
+        pathname.startsWith('/icons/') ||
+        pathname === '/manifest.webmanifest' ||
+        pathname === '/sw.js';
+      const assetResp = await env.ASSETS.fetch(request);
+      if (isPwaAsset && assetResp.status === 404) {
+        return assetResp;
+      }
+      return assetResp;
+    }
     return jsonResponse({ ok: false, error: 'Assets binding missing.' }, 500);
   },
 };
