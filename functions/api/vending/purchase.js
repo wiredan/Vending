@@ -118,6 +118,8 @@ export async function onRequestPost(context) {
 
     const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
     if (meleApiKey) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
       try {
         const endpoint =
           orderType === 'data'
@@ -146,6 +148,7 @@ export async function onRequestPost(context) {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(payload),
+          ...(controller ? { signal: controller.signal } : {}),
         });
         const gwJson = await gwRes.json().catch(() => null);
         const isExplicitFailure =
@@ -166,7 +169,9 @@ export async function onRequestPost(context) {
             gatewayRef = String(refFromResp);
           }
         }
-      } catch {}
+      } catch {} finally {
+        if (timer) clearTimeout(timer);
+      }
     }
 
     if (!fulfilled && !meleApiKey) {
@@ -180,6 +185,29 @@ export async function onRequestPost(context) {
       );
     }
 
+    const debitRes = await env.DB
+      .prepare(
+        `UPDATE users
+         SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) - ?, 2),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND CAST(COALESCE(balance, 0) AS REAL) >= ?`
+      )
+      .bind(totalCharge, userRow.id, totalCharge)
+      .run();
+
+    const debitChanges = Number(debitRes?.meta?.changes ?? 0);
+    if (debitChanges === 0) {
+      const latestUser = await env.DB
+        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+        .bind(userRow.id)
+        .first();
+      const latestBal = toMoneyNumber(latestUser?.balance);
+      return jsonResponse(
+        { success: false, error: `Insufficient wallet balance (₦${latestBal.toLocaleString()} available).` },
+        400
+      );
+    }
+
     const newBalance = toMoneyNumber(currentBalance - totalCharge);
     const orderId = crypto.randomUUID();
     const ledgerId = crypto.randomUUID();
@@ -188,15 +216,7 @@ export async function onRequestPost(context) {
       ? Array.from({ length: quantity }, (_, idx) => buildVoucherSlip(network, unitAmount, idx, gatewayRef))
       : [];
 
-    const batchResults = await env.DB.batch([
-      env.DB
-        .prepare(
-          `UPDATE users
-           SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) - ?, 2),
-               updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND CAST(COALESCE(balance, 0) AS REAL) >= ?`
-        )
-        .bind(totalCharge, userRow.id, totalCharge),
+    await env.DB.batch([
       env.DB
         .prepare(
           `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
@@ -241,19 +261,6 @@ export async function onRequestPost(context) {
         ),
     ]);
 
-    const debitChanges = Number(batchResults?.[0]?.meta?.changes ?? 0);
-    if (debitChanges === 0) {
-      const latestUser = await env.DB
-        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-        .bind(userRow.id)
-        .first();
-      const latestBal = toMoneyNumber(latestUser?.balance);
-      return jsonResponse(
-        { success: false, error: `Insufficient wallet balance (₦${latestBal.toLocaleString()} available).` },
-        400
-      );
-    }
-
     const refreshedUser = await env.DB
       .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
       .bind(userRow.id)
@@ -276,3 +283,6 @@ export async function onRequestPost(context) {
     return jsonResponse({ success: false, error: err?.message || 'Vending purchase failed.' }, 500);
   }
 }
+
+export const handlePurchase = onRequestPost;
+export default onRequestPost;
