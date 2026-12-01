@@ -7,6 +7,16 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
 };
 
+function createJsonResponse(payload, status = 200) {
+  if (typeof jsonResponse === 'function') {
+    return jsonResponse(payload, status);
+  }
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 function withCors(response) {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(CORS_HEADERS)) {
@@ -24,25 +34,34 @@ export async function onRequestOptions() {
 }
 
 export async function onRequestGet(context) {
-  const { request, env } = context;
+  const { request, env } = context || {};
+
+  if (!request) {
+    return withCors(
+      createJsonResponse({ success: false, error: 'Missing request context.', packages: [] }, 400)
+    );
+  }
 
   try {
     const url = new URL(request.url);
-    const network = String(url.searchParams.get('network') || 'mtn').trim().toLowerCase();
-    const type = String(url.searchParams.get('type') || 'all').trim().toLowerCase();
+    const network = String(url.searchParams.get('network') || 'mtn').trim().toLowerCase() || 'mtn';
+    const type = String(url.searchParams.get('type') || 'all').trim().toLowerCase() || 'all';
 
     const packages = await getCatalogPackages(network, type, env);
     return withCors(
-      jsonResponse({
+      createJsonResponse({
         success: true,
         network,
         type,
-        packages,
+        packages: Array.isArray(packages) ? packages : [],
       })
     );
   } catch (err) {
     return withCors(
-      jsonResponse({ success: false, error: err?.message || 'Failed to load packages.', packages: [] }, 500)
+      createJsonResponse(
+        { success: false, error: err?.message || 'Failed to load packages.', packages: [] },
+        500
+      )
     );
   }
 }
