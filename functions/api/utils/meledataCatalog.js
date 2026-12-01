@@ -186,6 +186,20 @@ function buildPlanDisplayName(raw, productCode) {
   return rawName || `Plan #${productCode}`;
 }
 
+function extractVolumeSignature(name) {
+  const match = String(name || '').match(/(\d+(?:\.\d+)?)\s*(tb|gb|mb)/i);
+  if (!match) return String(name || '').toLowerCase().trim();
+  const value = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const mb = unit === 'tb' ? value * 1024 * 1024 : unit === 'gb' ? value * 1024 : value;
+  return `${Math.round(mb)}mb`;
+}
+
+function extractValidityDays(name) {
+  const match = String(name || '').match(/(\d+)\s*days?/i);
+  return match ? `${Number(match[1])}d` : 'std';
+}
+
 function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = DATA_PROFIT_MARGIN_RATE) {
   const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
@@ -211,7 +225,47 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = DAT
     retailPrice,
     price: retailPrice,
     marginPercent: Math.round(marginRate * 100),
+    _volumeKey: extractVolumeSignature(fullName),
+    _validityKey: extractValidityDays(fullName),
   };
+}
+
+function applyLowestPriceAcrossChannelsAndNetworks(allNormalizedPlans) {
+  // Lowest retail price per (volume + validity) across ALL networks
+  const globalLowestByBucket = new Map();
+  // Lowest retail price per (network + volume + validity) across ALL bundle channels (gifting, sme, cg, share, data)
+  const networkLowestByBucket = new Map();
+
+  for (const plan of allNormalizedPlans) {
+    const bucket = `${plan._volumeKey}::${plan._validityKey}`;
+    const prevGlobal = globalLowestByBucket.get(bucket);
+    if (prevGlobal === undefined || plan.retailPrice < prevGlobal) {
+      globalLowestByBucket.set(bucket, plan.retailPrice);
+    }
+
+    const netBucket = `${plan.network}::${bucket}`;
+    const prevNet = networkLowestByBucket.get(netBucket);
+    if (prevNet === undefined || plan.retailPrice < prevNet) {
+      networkLowestByBucket.set(netBucket, plan.retailPrice);
+    }
+  }
+
+  return allNormalizedPlans.map((plan) => {
+    const bucket = `${plan._volumeKey}::${plan._validityKey}`;
+    const netBucket = `${plan.network}::${bucket}`;
+    const cheapestSameNetworkPrice = toMoneyNumber(networkLowestByBucket.get(netBucket) ?? plan.retailPrice);
+    const cheapestGlobalPrice = toMoneyNumber(globalLowestByBucket.get(bucket) ?? cheapestSameNetworkPrice);
+    const effectivePrice = cheapestSameNetworkPrice > 0 ? cheapestSameNetworkPrice : plan.retailPrice;
+
+    const { _volumeKey, _validityKey, ...cleanPlan } = plan;
+    return {
+      ...cleanPlan,
+      retailPrice: effectivePrice,
+      price: effectivePrice,
+      cheapestChannelPrice: cheapestSameNetworkPrice,
+      cheapestNetworkPrice: cheapestGlobalPrice,
+    };
+  });
 }
 
 async function fetchJsonWithTimeout(url, headers = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
@@ -287,12 +341,17 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
 
   const apiKey = String(env?.MELEDATA_API_KEY || '').trim();
   const livePlans = await fetchLiveMelePlans(apiKey, marginRate);
-  const sourcePlans =
+  const rawSourcePlans =
     livePlans.length > 0
       ? livePlans
       : MELEDATA_FALLBACK_PLANS.map((item, idx) => normalizeMelePlan(item, idx, item.network, marginRate));
 
-  const networkPlans = sourcePlans.filter((item) => item.network === netInfo.key);
+  const pricedSourcePlans = applyLowestPriceAcrossChannelsAndNetworks(rawSourcePlans);
+
+  const networkPlans = pricedSourcePlans
+    .filter((item) => item.network === netInfo.key)
+    .sort((a, b) => a.retailPrice - b.retailPrice);
+
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
   const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
   const finalItems =
