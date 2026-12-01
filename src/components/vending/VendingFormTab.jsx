@@ -7,6 +7,28 @@ const hideVendor = (m) =>
         .replace(/\s+/g, ' ')
         .trim();
 
+function VoucherCardSlip({ voucher }) {
+    return (
+        <div className="p-4 bg-white text-slate-950 rounded-2xl border-2 border-dashed border-emerald-600 font-mono text-xs shadow-md">
+            <div className="flex justify-between items-center border-b border-slate-300 pb-1.5 mb-2">
+                <span className="font-black text-xs text-emerald-800">{voucher.network} AIRTIME</span>
+                <span className="font-black text-xs bg-slate-900 text-white px-2 py-0.5 rounded">
+                    {voucher.amount}
+                </span>
+            </div>
+            <div className="text-center my-2 bg-slate-100 py-2 rounded-xl border border-slate-200">
+                <span className="text-[9px] text-slate-500 block">RECHARGE PIN</span>
+                <span className="text-sm font-black tracking-widest text-slate-950">{voucher.pin}</span>
+            </div>
+            <div className="text-[9px] text-slate-600 space-y-0.5">
+                <div><strong>Load:</strong> {voucher.dialCode}</div>
+                <div><strong>S/N:</strong> {voucher.serial}</div>
+                <div><strong>Ref:</strong> {voucher.reference}</div>
+            </div>
+        </div>
+    );
+}
+
 export default function VendingFormTab({
     cardBg,
     innerCardBg,
@@ -43,7 +65,6 @@ export default function VendingFormTab({
     const safeVoucherListReceipts = Array.isArray(voucherListReceipts) ? voucherListReceipts : [];
     const safeNetwork = String(selectedNetwork || 'mtn');
 
-    // Enforce airtime-only voucher mode whenever the Print E-PIN tab is active
     useEffect(() => {
         if (activeTab === 'voucher' && voucherType !== 'airtime') {
             setVoucherType('airtime');
@@ -51,9 +72,20 @@ export default function VendingFormTab({
         }
     }, [activeTab, voucherType, setVoucherType, setSelectedVoucherPackage]);
 
+    const submitLabel = isProcessing
+        ? 'Processing...'
+        : activeTab === 'voucher'
+        ? `Generate & Print ${voucherQuantity} Airtime E-PIN Slip(s)`
+        : activeTab === 'data'
+        ? 'Buy Data Bundle Instantly'
+        : 'Top-Up Airtime Instantly';
+
+    const submitGradient = activeTab === 'voucher'
+        ? 'from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300'
+        : 'from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300';
+
     return (
         <div className={`md:col-span-2 ${cardBg} border rounded-3xl p-5 shadow-xl`}>
-            {/* Top Mode Tabs */}
             <div className={`grid ${canPrintVouchers ? 'grid-cols-3' : 'grid-cols-2'} p-1 ${tabContainerBg} rounded-xl mb-5 border`}>
                 <button
                     type="button"
@@ -109,9 +141,12 @@ export default function VendingFormTab({
                             </option>
                             {safePackages.map((pkg, idx) => {
                                 const displayPrice = Number(pkg?.retailPrice ?? pkg?.price ?? 0);
+                                const priceTag = Number.isFinite(displayPrice) && displayPrice > 0
+                                    ? ` — ₦${displayPrice.toLocaleString()}`
+                                    : '';
                                 return (
                                     <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
-                                        {hideVendor(pkg.name)}{Number.isFinite(displayPrice) && displayPrice > 0 ? ` — ₦${displayPrice.toLocaleString()}` : ''}
+                                        {hideVendor(pkg.name)}{priceTag}
                                     </option>
                                 );
                             })}
@@ -217,23 +252,12 @@ export default function VendingFormTab({
                 <button
                     type="submit"
                     disabled={isProcessing}
-                    className={`w-full bg-gradient-to-r ${
-                        activeTab === 'voucher'
-                            ? 'from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300'
-                            : 'from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300'
-                    } text-slate-950 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-all cursor-pointer shadow-lg`}
+                    className={`w-full bg-gradient-to-r ${submitGradient} text-slate-950 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-all cursor-pointer shadow-lg`}
                 >
-                    {isProcessing
-                        ? 'Processing...'
-                        : activeTab === 'voucher'
-                        ? `Generate & Print ${voucherQuantity} Airtime E-PIN Slip(s)`
-                        : activeTab === 'data'
-                        ? 'Buy Data Bundle Instantly'
-                        : 'Top-Up Airtime Instantly'}
+                    {submitLabel}
                 </button>
             </form>
 
-            {/* Printable Multi-Voucher Grid */}
             {safeVoucherListReceipts.length > 0 && (
                 <div className="mt-6 space-y-4">
                     <div className="flex items-center justify-between border-b border-slate-700/30 pb-2">
@@ -250,38 +274,12 @@ export default function VendingFormTab({
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {safeVoucherListReceipts.map((v, idx) => (
-                            <div
-                                key={idx}
-                                className="p-4 bg-white text-slate-950 rounded-2xl border-2 border-dashed border-emerald-600 font-mono text-xs shadow-md"
-                            >
-                                <div className="flex justify-between items-center border-b border-slate-300 pb-1.5 mb-2">
-                                    <span className="font-black text-xs text-emerald-800">{v.network} AIRTIME</span>
-                                    <span className="font-black text-xs bg-slate-900 text-white px-2 py-0.5 rounded">
-                                        {v.amount}
-                                    </span>
-                                </div>
-                                <div className="text-center my-2 bg-slate-100 py-2 rounded-xl border border-slate-200">
-                                    <span className="text-[9px] text-slate-500 block">RECHARGE PIN</span>
-                                    <span className="text-sm font-black tracking-widest text-slate-950">{v.pin}</span>
-                                </div>
-                                <div className="text-[9px] text-slate-600 space-y-0.5">
-                                    <div>
-                                        <strong>Load:</strong> {v.dialCode}
-                                    </div>
-                                    <div>
-                                        <strong>S/N:</strong> {v.serial}
-                                    </div>
-                                    <div>
-                                        <strong>Ref:</strong> {v.reference}
-                                    </div>
-                                </div>
-                            </div>
+                            <VoucherCardSlip key={idx} voucher={v} />
                         ))}
                     </div>
                 </div>
             )}
 
-            {/* Legacy Single Printable Voucher Slip */}
             {voucherReceipt && safeVoucherListReceipts.length === 0 && (
                 <div className="mt-6 p-5 bg-white text-slate-950 rounded-2xl border-2 border-dashed border-slate-400 font-mono text-xs shadow-2xl">
                     <div className="text-center border-b border-slate-300 pb-3 mb-3">
