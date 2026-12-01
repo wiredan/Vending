@@ -13,6 +13,16 @@ const VENDING_CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
 };
 
+const PROVISION_PENDING_MSG =
+  'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.';
+
+function jsonResponse(payload, status = 200) {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 function withVendingCors(response) {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(VENDING_CORS_HEADERS)) {
@@ -25,371 +35,26 @@ function withVendingCors(response) {
   });
 }
 
-async function fetchRecentSuccessfulTransactions(secretKey, perPage = 100) {
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
-
-  try {
-    const res = await fetch(
-      `https://api.paystack.co/transaction?status=success&perPage=${perPage}`,
-      {
-        headers: {
-          Authorization: `Bearer ${secretKey}`,
-          'Content-Type': 'application/json',
-        },
-        ...(controller ? { signal: controller.signal } : {}),
-      }
-    );
-    if (!res.ok) return [];
-    const data = await res.json().catch(() => null);
-    return Array.isArray(data?.data) ? data.data : [];
-  } catch {
-    return [];
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-function indexUsersForMatching(users) {
-  const byAccount = new Map();
-  const byEmail = new Map();
-  const byIdOrUuid = new Map();
-
-  for (const user of users) {
-    const acct = String(user?.virtual_account_number || '').trim();
-    const email = String(user?.email || '').trim().toLowerCase();
-    if (acct && !byAccount.has(acct)) {
-      byAccount.set(acct, user);
-    }
-    if (email && !byEmail.has(email)) {
-      byEmail.set(email, user);
-    }
-    if (user?.id !== undefined && user?.id !== null) {
-      byIdOrUuid.set(String(user.id), user);
-    }
-    if (user?.uuid) {
-      byIdOrUuid.set(String(user.uuid), user);
-    }
-  }
-
-  return { byAccount, byEmail, byIdOrUuid };
-}
-
-async function getExistingReferences(db, references) {
-  const existing = new Set();
-  if (!references.length) return existing;
-
-  const chunkSize = 50;
-  for (let i = 0; i < references.length; i += chunkSize) {
-    const chunk = references.slice(i, i + chunkSize);
-    const placeholders = chunk.map(() => '?').join(', ');
-    const res = await db
-      .prepare(`SELECT reference FROM wallet_ledger WHERE reference IN (${placeholders})`)
-      .bind(...chunk)
-      .all();
-
-    const rows = Array.isArray(res?.results) ? res.results : [];
-    for (const row of rows) {
-      if (row?.reference) {
-        existing.add(String(row.reference));
-      }
-    }
-  }
-
-  return existing;
-}
-
-export async function runWalletSync(env, options = {}) {
-  if (!env?.DB) {
-    throw new Error('Database binding DB is missing.');
-  }
-
-  const targetUserId = String(options?.userId || '').trim();
-  const targetEmail = String(options?.email || '').trim().toLowerCase();
-
-  const secretKey = String(env?.PAYSTACK_SECRET_KEY || '').trim();
-  if (!secretKey) {
-    let targetBalance = null;
-    if (targetUserId || targetEmail) {
-      const row = targetUserId
-        ? await env.DB
-            .prepare('SELECT id, uuid, email, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-            .bind(targetUserId, targetUserId)
-            .first()
-        : await env.DB
-            .prepare('SELECT id, uuid, email, balance FROM users WHERE lower(email) = lower(?) LIMIT 1')
-            .bind(targetEmail)
-            .first();
-      if (row) targetBalance = Number(row.balance) || 0;
-    }
-    return {
-      ok: false,
-      success: false,
-      reason: 'missing_paystack_secret',
-      synced_new_deposits: 0,
-      creditedTransactions: 0,
-      current_balance: targetBalance,
-    };
-  }
-
-  const usersRes = await env.DB
-    .prepare(
-      `SELECT id, uuid, email, balance, virtual_account_number
-       FROM users
-       WHERE virtual_account_number IS NOT NULL
-         AND TRIM(virtual_account_number) != ''`
-    )
-    .all();
-
-  const users = Array.isArray(usersRes?.results) ? usersRes.results : [];
-  if (users.length === 0) {
-    return {
-      ok: true,
-      success: true,
-      paystackCalls: 0,
-      checkedUsers: 0,
-      creditedTransactions: 0,
-      synced_new_deposits: 0,
-      current_balance: null,
-    };
-  }
-
-  const { byAccount, byEmail, byIdOrUuid } = indexUsersForMatching(users);
-  const scopedUser =
-    (targetUserId && byIdOrUuid.get(targetUserId)) ||
-    (targetEmail && byEmail.get(targetEmail)) ||
-    null;
-
-  const txList = await fetchRecentSuccessfulTransactions(secretKey, 100);
-  const runningBalances = new Map(
-    users.map((u) => [String(u.id), Number(u.balance) || 0])
-  );
-
-  if (txList.length === 0) {
-    const latestBal = scopedUser
-      ? runningBalances.get(String(scopedUser.id)) ?? 0
-      : null;
-    return {
-      ok: true,
-      success: true,
-      paystackCalls: 1,
-      checkedUsers: users.length,
-      creditedTransactions: 0,
-      synced_new_deposits: 0,
-      current_balance: latestBal,
-    };
-  }
-
-  const matchedCandidates = [];
-  const seenRefsInBatch = new Set();
-
-  for (const tx of txList) {
-    const ref = String(tx?.reference || '').trim();
-    const amountNaira = Number(Number(tx?.amount || 0) / 100);
-    if (!ref || !Number.isFinite(amountNaira) || amountNaira <= 0) continue;
-    if (seenRefsInBatch.has(ref)) continue;
-
-    const txAcct = String(
-      tx?.authorization?.receiver_bank_account_number ||
-        tx?.metadata?.receiver_account_number ||
-        tx?.metadata?.virtual_account_number ||
-        tx?.metadata?.account_number ||
-        tx?.dedicated_account?.account_number ||
-        ''
-    ).trim();
-    const txEmail = String(tx?.customer?.email || '').trim().toLowerCase();
-
-    const matchedUser =
-      (txAcct && byAccount.get(txAcct)) ||
-      (txEmail && byEmail.get(txEmail)) ||
-      null;
-
-    if (!matchedUser) continue;
-
-    if (scopedUser && String(matchedUser.id) !== String(scopedUser.id)) {
-      continue;
-    }
-
-    seenRefsInBatch.add(ref);
-    matchedCandidates.push({
-      user: matchedUser,
-      ref,
-      amountNaira,
-      txAcct,
-    });
-  }
-
-  if (matchedCandidates.length === 0) {
-    const latestBal = scopedUser
-      ? runningBalances.get(String(scopedUser.id)) ?? 0
-      : null;
-    return {
-      ok: true,
-      success: true,
-      paystackCalls: 1,
-      checkedUsers: users.length,
-      creditedTransactions: 0,
-      synced_new_deposits: 0,
-      current_balance: latestBal,
-    };
-  }
-
-  const candidateRefs = matchedCandidates.map((c) => c.ref);
-  const existingRefs = await getExistingReferences(env.DB, candidateRefs);
-  const newDeposits = matchedCandidates.filter((c) => !existingRefs.has(c.ref));
-
-  if (newDeposits.length === 0) {
-    const latestBal = scopedUser
-      ? runningBalances.get(String(scopedUser.id)) ?? 0
-      : null;
-    return {
-      ok: true,
-      success: true,
-      paystackCalls: 1,
-      checkedUsers: users.length,
-      creditedTransactions: 0,
-      synced_new_deposits: 0,
-      current_balance: latestBal,
-    };
-  }
-
-  const statements = [];
-  let creditedTransactions = 0;
-
-  for (const deposit of newDeposits) {
-    const userKey = String(deposit.user.id);
-    const beforeBal = runningBalances.get(userKey) ?? 0;
-    const afterBal = Number((beforeBal + deposit.amountNaira).toFixed(2));
-    const ledgerId = crypto.randomUUID();
-    const ledgerUserId = deposit.user.uuid || deposit.user.id;
-    const description = deposit.txAcct
-      ? `Synced bank transfer (${deposit.txAcct})`
-      : 'Synced Paystack deposit';
-
-    runningBalances.set(userKey, afterBal);
-    creditedTransactions += 1;
-
-    statements.push(
-      env.DB
-        .prepare(
-          `INSERT INTO wallet_ledger (
-            id, user_id, entry_type, amount, balance_before, balance_after, reference, description
-          ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          ledgerId,
-          ledgerUserId,
-          deposit.amountNaira,
-          beforeBal,
-          afterBal,
-          deposit.ref,
-          description
-        ),
-      env.DB
-        .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-        .bind(afterBal, deposit.user.id)
-    );
-  }
-
-  try {
-    await env.DB.batch(statements);
-  } catch {
-    for (const deposit of newDeposits) {
-      const already = await env.DB
-        .prepare('SELECT id FROM wallet_ledger WHERE reference = ? LIMIT 1')
-        .bind(deposit.ref)
-        .first();
-      if (already) continue;
-
-      const freshUser = await env.DB
-        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-        .bind(deposit.user.id)
-        .first();
-      const base = Number(freshUser?.balance) || 0;
-      const next = Number((base + deposit.amountNaira).toFixed(2));
-      const lid = crypto.randomUUID();
-      const uid = deposit.user.uuid || deposit.user.id;
-
-      try {
-        await env.DB.batch([
-          env.DB
-            .prepare(
-              `INSERT INTO wallet_ledger (
-                id, user_id, entry_type, amount, balance_before, balance_after, reference, description
-              ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
-            )
-            .bind(
-              lid,
-              uid,
-              deposit.amountNaira,
-              base,
-              next,
-              deposit.ref,
-              'Synced bank transfer deposit'
-            ),
-          env.DB
-            .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-            .bind(next, deposit.user.id),
-        ]);
-        runningBalances.set(String(deposit.user.id), next);
-      } catch {}
-    }
-  }
-
-  let latestBalance = null;
-  if (scopedUser) {
-    const freshScoped = await env.DB
-      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-      .bind(scopedUser.id)
-      .first();
-    latestBalance = Number(freshScoped?.balance ?? runningBalances.get(String(scopedUser.id)) ?? 0);
-  }
-
-  return {
-    ok: true,
-    success: true,
-    paystackCalls: 1,
-    checkedUsers: users.length,
-    creditedTransactions,
-    synced_new_deposits: creditedTransactions,
-    current_balance: latestBalance,
-  };
-}
-
-function jsonResponse(payload, status = 200) {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+function requireDb(env) {
+  return env?.DB ? null : jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
 }
 
 function normalizePhone(rawPhone) {
   const digits = String(rawPhone || '').replace(/\D+/g, '');
   if (!digits) return '';
-  if (digits.startsWith('234') && digits.length >= 13) {
-    return `0${digits.slice(3, 13)}`;
-  }
-  return digits;
+  return digits.startsWith('234') && digits.length >= 13 ? `0${digits.slice(3, 13)}` : digits;
 }
 
 function isDeliverableEmail(value) {
   const email = String(value || '').trim().toLowerCase();
-  if (!email || !email.includes('@')) return false;
-  if (email.endsWith('.local')) return false;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  return Boolean(email && !email.endsWith('.local') && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
 }
 
 function resolvePaystackEmail({ explicitEmail, userEmail, phone, userId }) {
-  if (isDeliverableEmail(explicitEmail)) {
-    return String(explicitEmail).trim().toLowerCase();
-  }
-  if (isDeliverableEmail(userEmail)) {
-    return String(userEmail).trim().toLowerCase();
-  }
+  if (isDeliverableEmail(explicitEmail)) return String(explicitEmail).trim().toLowerCase();
+  if (isDeliverableEmail(userEmail)) return String(userEmail).trim().toLowerCase();
   const cleanPhone = normalizePhone(phone);
-  if (cleanPhone) {
-    return `${cleanPhone}@datapurchase.uk`;
-  }
+  if (cleanPhone) return `${cleanPhone}@datapurchase.uk`;
   const cleanUid = String(userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
   return cleanUid ? `user-${cleanUid}@datapurchase.uk` : '';
 }
@@ -409,6 +74,19 @@ function buildVirtualAccountPayload(row) {
     accountName,
     accountHolderName: accountName,
   };
+}
+
+async function findUserByIdentifier(db, { idOrUuid = '', email = '', phone = '' } = {}) {
+  if (idOrUuid) {
+    return db.prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1').bind(idOrUuid, idOrUuid).first();
+  }
+  if (email) {
+    return db.prepare('SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1').bind(email).first();
+  }
+  if (phone) {
+    return db.prepare('SELECT * FROM users WHERE phone = ? LIMIT 1').bind(phone).first();
+  }
+  return null;
 }
 
 async function savePaystackCustomerCode(db, userId, customerCode) {
@@ -443,14 +121,10 @@ async function provisionPaystackTitanAccount(secretKey, { email, firstName, last
     };
   }
 
-  const headers = {
-    Authorization: `Bearer ${cleanKey}`,
-    'Content-Type': 'application/json',
-  };
+  const headers = { Authorization: `Bearer ${cleanKey}`, 'Content-Type': 'application/json' };
+  let customerCode = String(existingCode || '').trim();
 
   try {
-    let customerCode = String(existingCode || '').trim();
-
     if (!customerCode) {
       const customerRes = await fetch('https://api.paystack.co/customer', {
         method: 'POST',
@@ -463,19 +137,15 @@ async function provisionPaystackTitanAccount(secretKey, { email, firstName, last
         }),
       });
       const customerJson = await customerRes.json().catch(() => null);
-      customerCode = String(
-        customerJson?.data?.customer_code || customerJson?.data?.id || ''
-      ).trim();
+      customerCode = String(customerJson?.data?.customer_code || customerJson?.data?.id || '').trim();
 
       if (!customerCode) {
-        const lookupRes = await fetch(
-          `https://api.paystack.co/customer/${encodeURIComponent(cleanEmail)}`,
-          { method: 'GET', headers }
-        );
+        const lookupRes = await fetch(`https://api.paystack.co/customer/${encodeURIComponent(cleanEmail)}`, {
+          method: 'GET',
+          headers,
+        });
         const lookupJson = await lookupRes.json().catch(() => null);
-        customerCode = String(
-          lookupJson?.data?.customer_code || lookupJson?.data?.id || ''
-        ).trim();
+        customerCode = String(lookupJson?.data?.customer_code || lookupJson?.data?.id || '').trim();
       }
 
       if (!customerCode) {
@@ -485,9 +155,7 @@ async function provisionPaystackTitanAccount(secretKey, { email, firstName, last
           accountName: '',
           customerCode: null,
           pending: true,
-          error:
-            customerJson?.message ||
-            'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.',
+          error: customerJson?.message || PROVISION_PENDING_MSG,
         };
       }
     }
@@ -495,10 +163,7 @@ async function provisionPaystackTitanAccount(secretKey, { email, firstName, last
     const dvaRes = await fetch('https://api.paystack.co/dedicated_account', {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        customer: customerCode,
-        preferred_bank: 'titan-paystack',
-      }),
+      body: JSON.stringify({ customer: customerCode, preferred_bank: 'titan-paystack' }),
     });
     const dvaJson = await dvaRes.json().catch(() => null);
     const dvaData = dvaJson?.data || null;
@@ -511,9 +176,7 @@ async function provisionPaystackTitanAccount(secretKey, { email, firstName, last
         accountName: String(dvaData?.account_name || '').trim() || '',
         customerCode,
         pending: true,
-        error:
-          dvaJson?.message ||
-          'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.',
+        error: dvaJson?.message || PROVISION_PENDING_MSG,
       };
     }
 
@@ -532,51 +195,295 @@ async function provisionPaystackTitanAccount(secretKey, { email, firstName, last
       accountName: '',
       customerCode: String(existingCode || '').trim() || null,
       pending: true,
-      error:
-        err?.message ||
-        'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.',
+      error: err?.message || PROVISION_PENDING_MSG,
     };
   }
 }
 
-async function handleCreateVirtualAccount(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
+async function resolveVirtualAccountForUser(env, userRow, params) {
+  let accountNumber = String(userRow.virtual_account_number || '').trim() || null;
+  let bankName = accountNumber ? String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan' : null;
+  let accountName =
+    String(userRow.virtual_account_name || '').trim() ||
+    `${params.firstName || ''} ${params.lastName || ''}`.trim() ||
+    userRow.full_name ||
+    params.fallbackLabel ||
+    'Wiredan User';
+  let provisioningError = PROVISION_PENDING_MSG;
+
+  if (!accountNumber || String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
+    const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
+      email: params.email,
+      firstName: params.firstName,
+      lastName: params.lastName,
+      phone: params.phone,
+      customerCode: userRow.paystack_customer_code || '',
+    });
+
+    if (titanAcct?.customerCode) {
+      await savePaystackCustomerCode(env.DB, userRow.id, titanAcct.customerCode);
+    }
+
+    if (titanAcct?.accountNumber) {
+      accountNumber = titanAcct.accountNumber;
+      bankName = titanAcct.bankName || 'Paystack-Titan';
+      if (titanAcct.accountName) accountName = titanAcct.accountName;
+    } else {
+      if (titanAcct?.error) provisioningError = titanAcct.error;
+      if (String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
+        accountNumber = null;
+        bankName = null;
+      }
+    }
   }
 
-  if (request.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
+  return { accountNumber, bankName, accountName, provisioningError };
+}
+
+async function buildSessionAuthPayload(userRow, env) {
+  const publicUser = formatPublicUser(userRow);
+  const token = await signToken({ sub: publicUser.uuid, email: publicUser.email, role: publicUser.role }, env);
+  return { success: true, token, user: publicUser, virtualAccount: buildVirtualAccountPayload(userRow) };
+}
+
+async function fetchRecentSuccessfulTransactions(secretKey, perPage = 100) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+
+  try {
+    const res = await fetch(`https://api.paystack.co/transaction?status=success&perPage=${perPage}`, {
+      headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => null);
+    return Array.isArray(data?.data) ? data.data : [];
+  } catch {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
   }
+}
+
+function indexUsersForMatching(users) {
+  const byAccount = new Map();
+  const byEmail = new Map();
+  const byIdOrUuid = new Map();
+
+  for (const user of users) {
+    const acct = String(user?.virtual_account_number || '').trim();
+    const email = String(user?.email || '').trim().toLowerCase();
+    if (acct && !byAccount.has(acct)) byAccount.set(acct, user);
+    if (email && !byEmail.has(email)) byEmail.set(email, user);
+    if (user?.id !== undefined && user?.id !== null) byIdOrUuid.set(String(user.id), user);
+    if (user?.uuid) byIdOrUuid.set(String(user.uuid), user);
+  }
+
+  return { byAccount, byEmail, byIdOrUuid };
+}
+
+async function getExistingReferences(db, references) {
+  const existing = new Set();
+  if (!references.length) return existing;
+
+  for (let i = 0; i < references.length; i += 50) {
+    const chunk = references.slice(i, i + 50);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const res = await db
+      .prepare(`SELECT reference FROM wallet_ledger WHERE reference IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    for (const row of Array.isArray(res?.results) ? res.results : []) {
+      if (row?.reference) existing.add(String(row.reference));
+    }
+  }
+
+  return existing;
+}
+
+export async function runWalletSync(env, options = {}) {
+  if (!env?.DB) throw new Error('Database binding DB is missing.');
+
+  const targetUserId = String(options?.userId || '').trim();
+  const targetEmail = String(options?.email || '').trim().toLowerCase();
+  const secretKey = String(env?.PAYSTACK_SECRET_KEY || '').trim();
+
+  if (!secretKey) {
+    let targetBalance = null;
+    const row = await findUserByIdentifier(env.DB, { idOrUuid: targetUserId, email: targetEmail });
+    if (row) targetBalance = Number(row.balance) || 0;
+    return {
+      ok: false,
+      success: false,
+      reason: 'missing_paystack_secret',
+      synced_new_deposits: 0,
+      creditedTransactions: 0,
+      current_balance: targetBalance,
+    };
+  }
+
+  const usersRes = await env.DB
+    .prepare(
+      `SELECT id, uuid, email, balance, virtual_account_number
+       FROM users
+       WHERE virtual_account_number IS NOT NULL AND TRIM(virtual_account_number) != ''`
+    )
+    .all();
+
+  const users = Array.isArray(usersRes?.results) ? usersRes.results : [];
+  if (!users.length) {
+    return {
+      ok: true,
+      success: true,
+      paystackCalls: 0,
+      checkedUsers: 0,
+      creditedTransactions: 0,
+      synced_new_deposits: 0,
+      current_balance: null,
+    };
+  }
+
+  const { byAccount, byEmail, byIdOrUuid } = indexUsersForMatching(users);
+  const scopedUser = (targetUserId && byIdOrUuid.get(targetUserId)) || (targetEmail && byEmail.get(targetEmail)) || null;
+  const txList = await fetchRecentSuccessfulTransactions(secretKey, 100);
+  const runningBalances = new Map(users.map((u) => [String(u.id), Number(u.balance) || 0]));
+
+  const emptyResult = {
+    ok: true,
+    success: true,
+    paystackCalls: 1,
+    checkedUsers: users.length,
+    creditedTransactions: 0,
+    synced_new_deposits: 0,
+    current_balance: scopedUser ? runningBalances.get(String(scopedUser.id)) ?? 0 : null,
+  };
+  if (!txList.length) return emptyResult;
+
+  const matchedCandidates = [];
+  const seenRefsInBatch = new Set();
+
+  for (const tx of txList) {
+    const ref = String(tx?.reference || '').trim();
+    const amountNaira = Number(Number(tx?.amount || 0) / 100);
+    if (!ref || !Number.isFinite(amountNaira) || amountNaira <= 0 || seenRefsInBatch.has(ref)) continue;
+
+    const txAcct = String(
+      tx?.authorization?.receiver_bank_account_number ||
+        tx?.metadata?.receiver_account_number ||
+        tx?.metadata?.virtual_account_number ||
+        tx?.metadata?.account_number ||
+        tx?.dedicated_account?.account_number ||
+        ''
+    ).trim();
+    const txEmail = String(tx?.customer?.email || '').trim().toLowerCase();
+    const matchedUser = (txAcct && byAccount.get(txAcct)) || (txEmail && byEmail.get(txEmail)) || null;
+
+    if (!matchedUser || (scopedUser && String(matchedUser.id) !== String(scopedUser.id))) continue;
+    seenRefsInBatch.add(ref);
+    matchedCandidates.push({ user: matchedUser, ref, amountNaira, txAcct });
+  }
+
+  if (!matchedCandidates.length) return emptyResult;
+
+  const existingRefs = await getExistingReferences(env.DB, matchedCandidates.map((c) => c.ref));
+  const newDeposits = matchedCandidates.filter((c) => !existingRefs.has(c.ref));
+  if (!newDeposits.length) return emptyResult;
+
+  const statements = [];
+  for (const deposit of newDeposits) {
+    const userKey = String(deposit.user.id);
+    const beforeBal = runningBalances.get(userKey) ?? 0;
+    const afterBal = Number((beforeBal + deposit.amountNaira).toFixed(2));
+    const ledgerUserId = deposit.user.uuid || deposit.user.id;
+    const description = deposit.txAcct
+      ? `Synced bank transfer (${deposit.txAcct})`
+      : 'Synced Paystack deposit';
+
+    runningBalances.set(userKey, afterBal);
+    statements.push(
+      env.DB
+        .prepare(
+          `INSERT INTO wallet_ledger (
+            id, user_id, entry_type, amount, balance_before, balance_after, reference, description
+          ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+        )
+        .bind(crypto.randomUUID(), ledgerUserId, deposit.amountNaira, beforeBal, afterBal, deposit.ref, description),
+      env.DB
+        .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .bind(afterBal, deposit.user.id)
+    );
+  }
+
+  try {
+    await env.DB.batch(statements);
+  } catch {
+    for (const deposit of newDeposits) {
+      const already = await env.DB
+        .prepare('SELECT id FROM wallet_ledger WHERE reference = ? LIMIT 1')
+        .bind(deposit.ref)
+        .first();
+      if (already) continue;
+
+      const freshUser = await env.DB
+        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+        .bind(deposit.user.id)
+        .first();
+      const base = Number(freshUser?.balance) || 0;
+      const next = Number((base + deposit.amountNaira).toFixed(2));
+      const uid = deposit.user.uuid || deposit.user.id;
+
+      try {
+        await env.DB.batch([
+          env.DB
+            .prepare(
+              `INSERT INTO wallet_ledger (
+                id, user_id, entry_type, amount, balance_before, balance_after, reference, description
+              ) VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+            )
+            .bind(crypto.randomUUID(), uid, deposit.amountNaira, base, next, deposit.ref, 'Synced bank transfer deposit'),
+          env.DB
+            .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .bind(next, deposit.user.id),
+        ]);
+        runningBalances.set(String(deposit.user.id), next);
+      } catch {}
+    }
+  }
+
+  let latestBalance = null;
+  if (scopedUser) {
+    const freshScoped = await env.DB
+      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+      .bind(scopedUser.id)
+      .first();
+    latestBalance = Number(freshScoped?.balance ?? runningBalances.get(String(scopedUser.id)) ?? 0);
+  }
+
+  return {
+    ok: true,
+    success: true,
+    paystackCalls: 1,
+    checkedUsers: users.length,
+    creditedTransactions: newDeposits.length,
+    synced_new_deposits: newDeposits.length,
+    current_balance: latestBalance,
+  };
+}
+
+async function handleCreateVirtualAccount(request, env) {
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'POST') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const body = await request.json().catch(() => ({}));
-  const uid = String(
-    body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
-  ).trim();
+  const uid = String(body?.userId || body?.user_id || request.headers.get('X-User-Id') || '').trim();
   const email = String(body?.email || '').trim().toLowerCase();
   const firstName = String(body?.firstName || body?.first_name || '').trim();
   const lastName = String(body?.lastName || body?.last_name || '').trim();
   const phone = normalizePhone(String(body?.phone || body?.phoneNumber || '').trim());
 
-  const userRow = uid
-    ? await env.DB
-        .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-        .bind(uid, uid)
-        .first()
-    : email
-      ? await env.DB
-          .prepare('SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1')
-          .bind(email)
-          .first()
-      : phone
-        ? await env.DB
-            .prepare('SELECT * FROM users WHERE phone = ? LIMIT 1')
-            .bind(phone)
-            .first()
-        : null;
-
-  if (!userRow) {
-    return jsonResponse({ success: false, error: 'User account not found.' }, 404);
-  }
+  const userRow = await findUserByIdentifier(env.DB, { idOrUuid: uid, email, phone });
+  if (!userRow) return jsonResponse({ success: false, error: 'User account not found.' }, 404);
 
   const resolvedPhone = phone || String(userRow.phone || '').trim();
   const resolvedEmail = resolvePaystackEmail({
@@ -593,56 +500,19 @@ async function handleCreateVirtualAccount(request, env) {
   const resolvedFirst = firstName || String(userRow.first_name || '').trim();
   const resolvedLast = lastName || String(userRow.last_name || '').trim();
 
-  let accountNumber = String(userRow.virtual_account_number || '').trim() || null;
-  let bankName = accountNumber
-    ? String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan'
-    : null;
-  let accountName =
-    String(userRow.virtual_account_name || '').trim() ||
-    `${resolvedFirst} ${resolvedLast}`.trim() ||
-    userRow.full_name ||
-    resolvedPhone ||
-    resolvedEmail ||
-    'Wiredan User';
-  let provisioningError =
-    'Paystack-Titan virtual account is not yet assigned. Awaiting Paystack provisioning.';
-
-  if (!accountNumber || String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
-    const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
+  const { accountNumber, bankName, accountName, provisioningError } = await resolveVirtualAccountForUser(
+    env,
+    userRow,
+    {
       email: resolvedEmail,
       firstName: resolvedFirst,
       lastName: resolvedLast,
       phone: resolvedPhone,
-      customerCode: userRow.paystack_customer_code || '',
-    });
-
-    if (titanAcct?.customerCode) {
-      await savePaystackCustomerCode(env.DB, userRow.id, titanAcct.customerCode);
+      fallbackLabel: resolvedPhone || resolvedEmail,
     }
-
-    if (titanAcct?.accountNumber) {
-      accountNumber = titanAcct.accountNumber;
-      bankName = titanAcct.bankName || 'Paystack-Titan';
-      if (titanAcct.accountName) {
-        accountName = titanAcct.accountName;
-      }
-    } else {
-      if (titanAcct?.error) {
-        provisioningError = titanAcct.error;
-      }
-      if (String(userRow.virtual_bank_name || '').trim() === 'Wiredan-Vault') {
-        accountNumber = null;
-        bankName = null;
-      }
-    }
-  }
+  );
 
   const combinedName = `${firstName} ${lastName}`.trim();
-  const nextKycVerified = accountNumber ? 1 : Number(userRow.kyc_verified) ? 1 : 0;
-  const nextKycStatus = accountNumber
-    ? 'verified'
-    : String(userRow.kyc_status || '').trim() || 'unverified';
-
   await env.DB
     .prepare(
       `UPDATE users
@@ -666,8 +536,8 @@ async function handleCreateVirtualAccount(request, env) {
       combinedName,
       combinedName,
       resolvedPhone,
-      nextKycVerified,
-      nextKycStatus,
+      accountNumber ? 1 : Number(userRow.kyc_verified) ? 1 : 0,
+      accountNumber ? 'verified' : String(userRow.kyc_status || '').trim() || 'unverified',
       accountNumber,
       bankName,
       accountName,
@@ -687,93 +557,56 @@ async function handleCreateVirtualAccount(request, env) {
     });
   }
 
-  return jsonResponse({
-    success: true,
-    accountNumber,
-    bankName,
-    accountName,
-    accountHolderName: accountName,
-  });
+  return jsonResponse({ success: true, accountNumber, bankName, accountName, accountHolderName: accountName });
 }
 
 async function handleWalletBalance(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'GET') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'GET') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const url = new URL(request.url);
   const uid = String(
-    url.searchParams.get('userId') ||
-      url.searchParams.get('id') ||
-      request.headers.get('X-User-Id') ||
-      ''
+    url.searchParams.get('userId') || url.searchParams.get('id') || request.headers.get('X-User-Id') || ''
   ).trim();
+  if (!uid) return jsonResponse({ success: false, error: 'userId is required.' }, 400);
 
-  if (!uid) {
-    return jsonResponse({ success: false, error: 'userId is required.' }, 400);
-  }
+  const row = await findUserByIdentifier(env.DB, { idOrUuid: uid });
+  if (!row) return jsonResponse({ success: false, error: 'User wallet not found.' }, 404);
 
-  const row = await env.DB
-    .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-    .bind(uid, uid)
-    .first();
-
-  if (!row) {
-    return jsonResponse({ success: false, error: 'User wallet not found.' }, 404);
-  }
-
-  const shouldSync = url.searchParams.get('sync') !== 'false';
   let activeRow = row;
-  if (shouldSync && row.virtual_account_number && env?.PAYSTACK_SECRET_KEY) {
+  if (url.searchParams.get('sync') !== 'false' && row.virtual_account_number && env?.PAYSTACK_SECRET_KEY) {
     try {
-      const syncResult = await runWalletSync(env, {
-        userId: row.uuid || row.id,
-        email: row.email,
-      });
+      const syncResult = await runWalletSync(env, { userId: row.uuid || row.id, email: row.email });
       if (syncResult?.synced_new_deposits > 0 || Number.isFinite(Number(syncResult?.current_balance))) {
-        const refreshed = await env.DB
-          .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
-          .bind(row.id)
-          .first();
+        const refreshed = await env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1').bind(row.id).first();
         if (refreshed) activeRow = refreshed;
       }
     } catch {}
   }
 
+  const bal = Number(activeRow.balance) || 0;
   return jsonResponse({
     success: true,
     userId: activeRow.uuid || activeRow.id,
-    balance: Number(activeRow.balance) || 0,
-    current_balance: Number(activeRow.balance) || 0,
+    balance: bal,
+    current_balance: bal,
     virtualAccount: buildVirtualAccountPayload(activeRow),
   });
 }
 
 async function handleWalletSpend(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'POST') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const body = await request.json().catch(() => ({}));
-  const uid = String(
-    body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
-  ).trim();
+  const uid = String(body?.userId || body?.user_id || request.headers.get('X-User-Id') || '').trim();
   const amount = Number(body?.amount);
   const reference = String(body?.reference || `SPEND-${crypto.randomUUID()}`).trim();
   const description = String(body?.description || body?.reason || 'Fiat wallet spend').trim();
 
-  if (!uid) {
-    return jsonResponse({ success: false, error: 'userId is required.' }, 400);
-  }
-
+  if (!uid) return jsonResponse({ success: false, error: 'userId is required.' }, 400);
   if (!Number.isFinite(amount) || amount <= 0) {
     return jsonResponse({ success: false, error: 'Valid positive amount is required.' }, 400);
   }
@@ -784,69 +617,33 @@ async function handleWalletSpend(request, env) {
     .first();
 
   if (existingLedger) {
-    const userRow = await env.DB
-      .prepare('SELECT id, uuid, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-      .bind(uid, uid)
-      .first();
+    const userRow = await findUserByIdentifier(env.DB, { idOrUuid: uid });
     const bal = Number(userRow?.balance ?? existingLedger.balance_after ?? 0);
-    return jsonResponse({
-      success: true,
-      idempotent: true,
-      reference,
-      balance: bal,
-      current_balance: bal,
-    });
+    return jsonResponse({ success: true, idempotent: true, reference, balance: bal, current_balance: bal });
   }
 
-  const userRow = await env.DB
-    .prepare('SELECT id, uuid, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-    .bind(uid, uid)
-    .first();
-
-  if (!userRow) {
-    return jsonResponse({ success: false, error: 'User account not found.' }, 404);
-  }
+  const userRow = await findUserByIdentifier(env.DB, { idOrUuid: uid });
+  if (!userRow) return jsonResponse({ success: false, error: 'User account not found.' }, 404);
 
   const beforeBal = Number(userRow.balance) || 0;
   if (beforeBal < amount) {
     return jsonResponse(
-      {
-        success: false,
-        error: 'Insufficient fiat wallet balance.',
-        balance: beforeBal,
-        current_balance: beforeBal,
-      },
+      { success: false, error: 'Insufficient fiat wallet balance.', balance: beforeBal, current_balance: beforeBal },
       400
     );
   }
 
   const afterBal = Number((beforeBal - amount).toFixed(2));
-  const ledgerId = crypto.randomUUID();
-  const ledgerUserId = userRow.uuid || userRow.id;
-
   const updateRes = await env.DB
-    .prepare(
-      `UPDATE users
-       SET balance = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ? AND balance >= ?`
-    )
+    .prepare('UPDATE users SET balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND balance >= ?')
     .bind(afterBal, userRow.id, amount)
     .run();
 
-  const changes = Number(updateRes?.meta?.changes ?? 0);
-  if (changes === 0) {
-    const latest = await env.DB
-      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-      .bind(userRow.id)
-      .first();
+  if (Number(updateRes?.meta?.changes ?? 0) === 0) {
+    const latest = await env.DB.prepare('SELECT balance FROM users WHERE id = ? LIMIT 1').bind(userRow.id).first();
     const latestBal = Number(latest?.balance) || 0;
     return jsonResponse(
-      {
-        success: false,
-        error: 'Insufficient fiat wallet balance.',
-        balance: latestBal,
-        current_balance: latestBal,
-      },
+      { success: false, error: 'Insufficient fiat wallet balance.', balance: latestBal, current_balance: latestBal },
       400
     );
   }
@@ -857,88 +654,47 @@ async function handleWalletSpend(request, env) {
         id, user_id, entry_type, amount, balance_before, balance_after, reference, description
       ) VALUES (?, ?, 'debit', ?, ?, ?, ?, ?)`
     )
-    .bind(ledgerId, ledgerUserId, amount, beforeBal, afterBal, reference, description)
+    .bind(crypto.randomUUID(), userRow.uuid || userRow.id, amount, beforeBal, afterBal, reference, description)
     .run();
 
-  return jsonResponse({
-    success: true,
-    reference,
-    amount,
-    balance_before: beforeBal,
-    balance: afterBal,
-    current_balance: afterBal,
-  });
+  return jsonResponse({ success: true, reference, amount, balance_before: beforeBal, balance: afterBal, current_balance: afterBal });
 }
 
 async function handleUserMe(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'GET') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'GET') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const url = new URL(request.url);
   const idParam = String(
-    url.searchParams.get('id') ||
-      url.searchParams.get('uuid') ||
-      request.headers.get('X-User-Id') ||
-      ''
+    url.searchParams.get('id') || url.searchParams.get('uuid') || request.headers.get('X-User-Id') || ''
   ).trim();
+  if (!idParam) return jsonResponse({ success: false, error: 'User id or uuid is required.' }, 400);
 
-  if (!idParam) {
-    return jsonResponse({ success: false, error: 'User id or uuid is required.' }, 400);
-  }
-
-  const row = await env.DB
-    .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-    .bind(idParam, idParam)
-    .first();
-
-  if (!row) {
-    return jsonResponse({ success: false, error: 'User not found.' }, 404);
-  }
+  const row = await findUserByIdentifier(env.DB, { idOrUuid: idParam });
+  if (!row) return jsonResponse({ success: false, error: 'User not found.' }, 404);
 
   const publicUser = formatPublicUser(row);
-  return jsonResponse({
-    success: true,
-    ...publicUser,
-    user: publicUser,
-    virtualAccount: buildVirtualAccountPayload(row),
-  });
+  return jsonResponse({ success: true, ...publicUser, user: publicUser, virtualAccount: buildVirtualAccountPayload(row) });
 }
 
 async function handleAuthGoogle(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'POST') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const body = await request.json().catch(() => ({}));
   const credential = String(body?.credential || body?.idToken || '').trim();
-  if (!credential) {
-    return jsonResponse({ success: false, error: 'Google credential token is required.' }, 400);
-  }
+  if (!credential) return jsonResponse({ success: false, error: 'Google credential token is required.' }, 400);
 
-  const verifyUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`;
-  const googleRes = await fetch(verifyUrl);
-  if (!googleRes.ok) {
-    return jsonResponse({ success: false, error: 'Invalid Google token.' }, 401);
-  }
+  const googleRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+  if (!googleRes.ok) return jsonResponse({ success: false, error: 'Invalid Google token.' }, 401);
 
   const googlePayload = await googleRes.json().catch(() => null);
   const email = String(googlePayload?.email || '').trim().toLowerCase();
-  const emailVerified =
-    googlePayload?.email_verified === true || googlePayload?.email_verified === 'true';
+  const emailVerified = googlePayload?.email_verified === true || googlePayload?.email_verified === 'true';
 
-  if (!email || !emailVerified) {
-    return jsonResponse({ success: false, error: 'Google email is not verified.' }, 401);
-  }
-
+  if (!email || !emailVerified) return jsonResponse({ success: false, error: 'Google email is not verified.' }, 401);
   if (env?.GOOGLE_CLIENT_ID && googlePayload?.aud && googlePayload.aud !== env.GOOGLE_CLIENT_ID) {
     return jsonResponse({ success: false, error: 'Google token audience mismatch.' }, 401);
   }
@@ -946,53 +702,17 @@ async function handleAuthGoogle(request, env) {
   const googleSub = String(googlePayload?.sub || '').trim();
   const fullName = String(googlePayload?.name || '').trim();
   const firstName = String(googlePayload?.given_name || fullName.split(/\s+/)[0] || '').trim();
-  const lastName = String(
-    googlePayload?.family_name || fullName.split(/\s+/).slice(1).join(' ') || ''
-  ).trim();
+  const lastName = String(googlePayload?.family_name || fullName.split(/\s+/).slice(1).join(' ') || '').trim();
 
-  let userRow = await env.DB
-    .prepare('SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1')
-    .bind(email)
-    .first();
-
+  let userRow = await findUserByIdentifier(env.DB, { email });
   if (userRow) {
-    const existingAcct = String(userRow.virtual_account_number || '').trim() || null;
-    let ensuredAcct = existingAcct;
-    let ensuredBank = ensuredAcct
-      ? String(userRow.virtual_bank_name || '').trim() || 'Paystack-Titan'
-      : null;
-    let ensuredAcctName =
-      String(userRow.virtual_account_name || '').trim() ||
-      userRow.full_name ||
-      fullName ||
-      email.split('@')[0] ||
-      'Wiredan User';
-
-    if (!ensuredAcct || ensuredBank === 'Wiredan-Vault') {
-      const titanAcct = await provisionPaystackTitanAccount(env?.PAYSTACK_SECRET_KEY, {
-        email,
-        firstName: userRow.first_name || firstName,
-        lastName: userRow.last_name || lastName,
-        phone: userRow.phone || '',
-        customerCode: userRow.paystack_customer_code || '',
-      });
-      if (titanAcct?.customerCode) {
-        await savePaystackCustomerCode(env.DB, userRow.id, titanAcct.customerCode);
-      }
-      if (titanAcct?.accountNumber) {
-        ensuredAcct = titanAcct.accountNumber;
-        ensuredBank = titanAcct.bankName || 'Paystack-Titan';
-        if (titanAcct.accountName) ensuredAcctName = titanAcct.accountName;
-      } else if (ensuredBank === 'Wiredan-Vault') {
-        ensuredAcct = null;
-        ensuredBank = null;
-      }
-    }
-
-    const nextKycVerified = ensuredAcct ? 1 : Number(userRow.kyc_verified) ? 1 : 0;
-    const nextKycStatus = ensuredAcct
-      ? 'verified'
-      : String(userRow.kyc_status || '').trim() || 'unverified';
+    const resolved = await resolveVirtualAccountForUser(env, userRow, {
+      email,
+      firstName: userRow.first_name || firstName,
+      lastName: userRow.last_name || lastName,
+      phone: userRow.phone || '',
+      fallbackLabel: fullName || email.split('@')[0],
+    });
 
     await env.DB
       .prepare(
@@ -1014,19 +734,16 @@ async function handleAuthGoogle(request, env) {
         fullName,
         firstName,
         lastName,
-        nextKycVerified,
-        nextKycStatus,
-        ensuredAcct,
-        ensuredBank,
-        ensuredAcctName,
+        resolved.accountNumber ? 1 : Number(userRow.kyc_verified) ? 1 : 0,
+        resolved.accountNumber ? 'verified' : String(userRow.kyc_status || '').trim() || 'unverified',
+        resolved.accountNumber,
+        resolved.bankName,
+        resolved.accountName,
         userRow.id
       )
       .run();
 
-    userRow = await env.DB
-      .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
-      .bind(userRow.id)
-      .first();
+    userRow = await env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1').bind(userRow.id).first();
   } else {
     const userId = crypto.randomUUID();
     let acctName = fullName || email.split('@')[0] || 'Wiredan User';
@@ -1037,7 +754,7 @@ async function handleAuthGoogle(request, env) {
       phone: '',
     });
     const virtualAcct = titanAcct?.accountNumber || null;
-    const bankName = virtualAcct ? (titanAcct?.bankName || 'Paystack-Titan') : null;
+    const bankName = virtualAcct ? titanAcct?.bankName || 'Paystack-Titan' : null;
     if (titanAcct?.accountName) acctName = titanAcct.accountName;
 
     await env.DB
@@ -1064,54 +781,28 @@ async function handleAuthGoogle(request, env) {
       )
       .run();
 
-    if (titanAcct?.customerCode) {
-      await savePaystackCustomerCode(env.DB, userId, titanAcct.customerCode);
-    }
-
-    userRow = await env.DB
-      .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
-      .bind(userId)
-      .first();
+    if (titanAcct?.customerCode) await savePaystackCustomerCode(env.DB, userId, titanAcct.customerCode);
+    userRow = await env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1').bind(userId).first();
   }
 
-  const publicUser = formatPublicUser(userRow);
-  const virtualAccount = buildVirtualAccountPayload(userRow);
-  const token = await signToken(
-    { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
-    env
-  );
-
-  return jsonResponse({
-    success: true,
-    token,
-    user: publicUser,
-    virtualAccount,
-  });
+  return jsonResponse(await buildSessionAuthPayload(userRow, env));
 }
 
 async function handleAuthRegister(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'POST') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const body = await request.json().catch(() => ({}));
-  const rawPhone = String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim();
-  const phone = normalizePhone(rawPhone);
+  const phone = normalizePhone(String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim());
   const pin = String(body?.pin || body?.passcode || '').trim();
   const rawEmail = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
   const fullName = String(body?.full_name || body?.fullName || body?.name || '').trim();
-
   const usePhoneSignUp = Boolean(phone) && !rawEmail;
 
   if (usePhoneSignUp) {
-    if (phone.length < 7) {
-      return jsonResponse({ success: false, error: 'Valid phone number is required.' }, 400);
-    }
+    if (phone.length < 7) return jsonResponse({ success: false, error: 'Valid phone number is required.' }, 400);
     const candidatePin = /^\d{4}$/.test(pin) ? pin : /^\d{4}$/.test(password) ? password : '';
     if (!/^\d{4}$/.test(candidatePin)) {
       return jsonResponse({ success: false, error: 'Exactly 4-digit PIN is required.' }, 400);
@@ -1134,30 +825,17 @@ async function handleAuthRegister(request, env) {
 
   const existing = phone
     ? await env.DB
-        .prepare(
-          'SELECT id, uuid, email, phone, password_hash FROM users WHERE phone = ? OR lower(email) = lower(?) LIMIT 1'
-        )
+        .prepare('SELECT id FROM users WHERE phone = ? OR lower(email) = lower(?) LIMIT 1')
         .bind(phone, resolvedEmail)
         .first()
-    : await env.DB
-        .prepare('SELECT id, uuid, email, password_hash FROM users WHERE lower(email) = lower(?) LIMIT 1')
-        .bind(resolvedEmail)
-        .first();
+    : await findUserByIdentifier(env.DB, { email: resolvedEmail });
 
-  if (existing) {
-    return jsonResponse({ success: false, error: 'An account already exists.' }, 409);
-  }
+  if (existing) return jsonResponse({ success: false, error: 'An account already exists.' }, 409);
 
-  const secretToHash = usePhoneSignUp
-    ? (/^\d{4}$/.test(pin) ? pin : password)
-    : password;
+  const secretToHash = usePhoneSignUp ? (/^\d{4}$/.test(pin) ? pin : password) : password;
   const passwordHash = await hashPassword(secretToHash);
   const nameParts = fullName.split(/\s+/).filter(Boolean);
-  const defaultLabel = phone
-    ? `User ${phone.slice(-4)}`
-    : rawEmail
-      ? rawEmail.split('@')[0]
-      : `User ${userId.slice(0, 6)}`;
+  const defaultLabel = phone ? `User ${phone.slice(-4)}` : rawEmail ? rawEmail.split('@')[0] : `User ${userId.slice(0, 6)}`;
   const firstName = nameParts[0] || defaultLabel;
   const lastName = nameParts.slice(1).join(' ') || '';
 
@@ -1169,12 +847,8 @@ async function handleAuthRegister(request, env) {
     phone,
   });
   const virtualAccountNumber = titanAcct?.accountNumber || null;
-  const virtualBankName = virtualAccountNumber
-    ? (titanAcct?.bankName || 'Paystack-Titan')
-    : null;
-  if (titanAcct?.accountName) {
-    virtualAccountName = titanAcct.accountName;
-  }
+  const virtualBankName = virtualAccountNumber ? titanAcct?.bankName || 'Paystack-Titan' : null;
+  if (titanAcct?.accountName) virtualAccountName = titanAcct.accountName;
 
   await env.DB
     .prepare(
@@ -1201,42 +875,18 @@ async function handleAuthRegister(request, env) {
     )
     .run();
 
-  if (titanAcct?.customerCode) {
-    await savePaystackCustomerCode(env.DB, userId, titanAcct.customerCode);
-  }
-
-  const created = await env.DB
-    .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
-    .bind(userId)
-    .first();
-
-  const publicUser = formatPublicUser(created);
-  const virtualAccount = buildVirtualAccountPayload(created);
-  const token = await signToken(
-    { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
-    env
-  );
-
-  return jsonResponse({
-    success: true,
-    token,
-    user: publicUser,
-    virtualAccount,
-  });
+  if (titanAcct?.customerCode) await savePaystackCustomerCode(env.DB, userId, titanAcct.customerCode);
+  const created = await env.DB.prepare('SELECT * FROM users WHERE id = ? LIMIT 1').bind(userId).first();
+  return jsonResponse(await buildSessionAuthPayload(created, env));
 }
 
 async function handleAuthLogin(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'POST') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'POST') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const body = await request.json().catch(() => ({}));
-  const rawPhone = String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim();
-  const phone = normalizePhone(rawPhone);
+  const phone = normalizePhone(String(body?.phone || body?.phoneNumber || body?.phone_number || '').trim());
   const pin = String(body?.pin || body?.passcode || '').trim();
   const email = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
@@ -1245,75 +895,25 @@ async function handleAuthLogin(request, env) {
     if (!phone || !/^\d{4}$/.test(pin)) {
       return jsonResponse({ success: false, error: 'Phone number and 4-digit PIN are required.' }, 400);
     }
-
-    const userRow = await env.DB
-      .prepare('SELECT * FROM users WHERE phone = ? LIMIT 1')
-      .bind(phone)
-      .first();
-
-    if (!userRow || !userRow.password_hash) {
+    const userRow = await findUserByIdentifier(env.DB, { phone });
+    if (!userRow || !userRow.password_hash || !(await verifyPassword(pin, userRow.password_hash))) {
       return jsonResponse({ success: false, error: 'Invalid phone number or PIN.' }, 401);
     }
-
-    const valid = await verifyPassword(pin, userRow.password_hash);
-    if (!valid) {
-      return jsonResponse({ success: false, error: 'Invalid phone number or PIN.' }, 401);
-    }
-
-    const publicUser = formatPublicUser(userRow);
-    const token = await signToken(
-      { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
-      env
-    );
-
-    return jsonResponse({
-      success: true,
-      token,
-      user: publicUser,
-      virtualAccount: buildVirtualAccountPayload(userRow),
-    });
+    return jsonResponse(await buildSessionAuthPayload(userRow, env));
   }
 
-  if (!email || !password) {
-    return jsonResponse({ success: false, error: 'Email and password are required.' }, 400);
-  }
-
-  const userRow = await env.DB
-    .prepare('SELECT * FROM users WHERE lower(email) = lower(?) LIMIT 1')
-    .bind(email)
-    .first();
-
-  if (!userRow || !userRow.password_hash) {
+  if (!email || !password) return jsonResponse({ success: false, error: 'Email and password are required.' }, 400);
+  const userRow = await findUserByIdentifier(env.DB, { email });
+  if (!userRow || !userRow.password_hash || !(await verifyPassword(password, userRow.password_hash))) {
     return jsonResponse({ success: false, error: 'Invalid email or password.' }, 401);
   }
-
-  const valid = await verifyPassword(password, userRow.password_hash);
-  if (!valid) {
-    return jsonResponse({ success: false, error: 'Invalid email or password.' }, 401);
-  }
-
-  const publicUser = formatPublicUser(userRow);
-  const token = await signToken(
-    { sub: publicUser.uuid, email: publicUser.email, role: publicUser.role },
-    env
-  );
-
-  return jsonResponse({
-    success: true,
-    token,
-    user: publicUser,
-    virtualAccount: buildVirtualAccountPayload(userRow),
-  });
+  return jsonResponse(await buildSessionAuthPayload(userRow, env));
 }
 
 async function handleWalletLedger(request, env) {
-  if (!env?.DB) {
-    return jsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500);
-  }
-
-  if (request.method !== 'GET') {
-    return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
-  }
+  const dbErr = requireDb(env);
+  if (dbErr) return dbErr;
+  if (request.method !== 'GET') return jsonResponse({ success: false, error: 'Method not allowed' }, 405);
 
   const url = new URL(request.url);
   const uid = String(
@@ -1324,27 +924,15 @@ async function handleWalletLedger(request, env) {
       request.headers.get('X-User-Id') ||
       ''
   ).trim();
-
-  if (!uid) {
-    return jsonResponse({ success: false, error: 'userId is required.' }, 400);
-  }
+  if (!uid) return jsonResponse({ success: false, error: 'userId is required.' }, 400);
 
   const typeParam = String(url.searchParams.get('type') || '').trim().toLowerCase();
-  const entryTypeFilter =
-    typeParam === 'credit' || typeParam === 'debit' ? typeParam : '';
-
+  const entryTypeFilter = typeParam === 'credit' || typeParam === 'debit' ? typeParam : '';
   const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') || 50) || 50));
   const offset = Math.max(0, Number(url.searchParams.get('offset') || 0) || 0);
 
-  const userRow = await env.DB
-    .prepare('SELECT id, uuid, balance FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-    .bind(uid, uid)
-    .first();
-
-  const identifiers = Array.from(
-    new Set([uid, userRow?.id, userRow?.uuid].filter(Boolean).map(String))
-  );
-
+  const userRow = await findUserByIdentifier(env.DB, { idOrUuid: uid });
+  const identifiers = Array.from(new Set([uid, userRow?.id, userRow?.uuid].filter(Boolean).map(String)));
   const placeholders = identifiers.map(() => '?').join(', ');
   const whereParts = [`user_id IN (${placeholders})`];
   const bindings = [...identifiers];
@@ -1353,39 +941,33 @@ async function handleWalletLedger(request, env) {
     whereParts.push('lower(entry_type) = ?');
     bindings.push(entryTypeFilter);
   }
-
   const whereClause = whereParts.join(' AND ');
 
-  const countRow = await env.DB
-    .prepare(`SELECT COUNT(*) AS total FROM wallet_ledger WHERE ${whereClause}`)
-    .bind(...bindings)
-    .first();
+  const [countRow, summaryRow, rowsResult] = await Promise.all([
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM wallet_ledger WHERE ${whereClause}`).bind(...bindings).first(),
+    env.DB
+      .prepare(
+        `SELECT
+          COALESCE(SUM(CASE WHEN lower(entry_type) = 'credit' THEN amount ELSE 0 END), 0) AS total_credits,
+          COALESCE(SUM(CASE WHEN lower(entry_type) = 'debit' THEN amount ELSE 0 END), 0) AS total_debits
+         FROM wallet_ledger
+         WHERE user_id IN (${placeholders})`
+      )
+      .bind(...identifiers)
+      .first(),
+    env.DB
+      .prepare(
+        `SELECT id, user_id, entry_type, amount, balance_before, balance_after, reference, description, created_at
+         FROM wallet_ledger
+         WHERE ${whereClause}
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT ? OFFSET ?`
+      )
+      .bind(...bindings, limit, offset)
+      .all(),
+  ]);
 
-  const summaryRow = await env.DB
-    .prepare(
-      `SELECT
-        COALESCE(SUM(CASE WHEN lower(entry_type) = 'credit' THEN amount ELSE 0 END), 0) AS total_credits,
-        COALESCE(SUM(CASE WHEN lower(entry_type) = 'debit' THEN amount ELSE 0 END), 0) AS total_debits
-       FROM wallet_ledger
-       WHERE user_id IN (${placeholders})`
-    )
-    .bind(...identifiers)
-    .first();
-
-  const rowsResult = await env.DB
-    .prepare(
-      `SELECT
-        id, user_id, entry_type, amount, balance_before, balance_after, reference, description, created_at
-       FROM wallet_ledger
-       WHERE ${whereClause}
-       ORDER BY created_at DESC, rowid DESC
-       LIMIT ? OFFSET ?`
-    )
-    .bind(...bindings, limit, offset)
-    .all();
-
-  const rows = Array.isArray(rowsResult?.results) ? rowsResult.results : [];
-  const entries = rows.map((row) => ({
+  const entries = (Array.isArray(rowsResult?.results) ? rowsResult.results : []).map((row) => ({
     id: row.id,
     userId: row.user_id,
     entryType: String(row.entry_type || '').toLowerCase(),
@@ -1413,49 +995,24 @@ async function handleWalletLedger(request, env) {
 
 async function handleWalletSyncRequest(request, env) {
   const authHeader = request.headers.get('Authorization') || '';
-  const hasCronSecret =
-    Boolean(env?.CRON_SECRET) && authHeader === `Bearer ${env.CRON_SECRET}`;
+  const hasCronSecret = Boolean(env?.CRON_SECRET) && authHeader === `Bearer ${env.CRON_SECRET}`;
 
   if (request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const userId = String(
-      body?.userId || body?.user_id || request.headers.get('X-User-Id') || ''
-    ).trim();
+    const userId = String(body?.userId || body?.user_id || request.headers.get('X-User-Id') || '').trim();
     const email = String(body?.email || '').trim().toLowerCase();
-
     if (!hasCronSecret && !userId && !email) {
-      return new Response(JSON.stringify({ ok: false, success: false, error: 'Unauthorized' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ ok: false, success: false, error: 'Unauthorized' }, 401);
     }
-
-    const summary = await runWalletSync(env, { userId, email });
-    return new Response(JSON.stringify(summary), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(await runWalletSync(env, { userId, email }), 200);
   }
 
-  if (!hasCronSecret) {
-    return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
-  const summary = await runWalletSync(env);
-  return new Response(JSON.stringify(summary), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  if (!hasCronSecret) return jsonResponse({ ok: false, error: 'Unauthorized' }, 401);
+  return jsonResponse(await runWalletSync(env), 200);
 }
 
 async function handlePackagesRequest(request, env) {
-  if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
-  }
-
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
   if (request.method !== 'GET') {
     return withVendingCors(jsonResponse({ success: false, error: 'Method not allowed', packages: [] }, 405));
   }
@@ -1463,22 +1020,12 @@ async function handlePackagesRequest(request, env) {
   const url = new URL(request.url);
   const network = String(url.searchParams.get('network') || 'mtn').trim().toLowerCase();
   const type = String(url.searchParams.get('type') || 'all').trim().toLowerCase();
-
   const packages = await getCatalogPackages(network, type, env);
-  return withVendingCors(
-    jsonResponse({
-      success: true,
-      network,
-      type,
-      packages,
-    })
-  );
+  return withVendingCors(jsonResponse({ success: true, network, type, packages }));
 }
 
 async function handleVendingPurchaseRequest(request, env, ctx) {
-  if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
-  }
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
 
   const handler =
     typeof purchaseModule?.onRequestPost === 'function'
@@ -1490,17 +1037,28 @@ async function handleVendingPurchaseRequest(request, env, ctx) {
           : null;
 
   if (!handler) {
-    return withVendingCors(
-      jsonResponse({ success: false, error: 'Purchase handler not exported in purchase.js.' }, 500)
-    );
+    return withVendingCors(jsonResponse({ success: false, error: 'Purchase handler not exported in purchase.js.' }, 500));
   }
 
   const res = await handler({ request, env, ctx });
-  if (res instanceof Response) {
-    return withVendingCors(res);
-  }
-  return withVendingCors(jsonResponse(res ?? { success: false, error: 'Invalid purchase response.' }));
+  return res instanceof Response
+    ? withVendingCors(res)
+    : withVendingCors(jsonResponse(res ?? { success: false, error: 'Invalid purchase response.' }));
 }
+
+const ROUTES = [
+  { paths: ['/api/packages'], handler: (req, env) => handlePackagesRequest(req, env), cors: true, fallbackError: 'Failed to load packages.', extra: { packages: [] } },
+  { paths: ['/api/vending/purchase'], handler: (req, env, ctx) => handleVendingPurchaseRequest(req, env, ctx), cors: true, fallbackError: 'Failed to process vending purchase.' },
+  { paths: ['/api/wallet/create-virtual-account', '/api/virtual-account'], handler: handleCreateVirtualAccount, fallbackError: 'Failed to generate virtual account.' },
+  { paths: ['/api/wallet/balance', '/api/wallet'], handler: handleWalletBalance, fallbackError: 'Failed to load wallet.' },
+  { paths: ['/api/wallet/spend', '/api/wallet/debit'], handler: handleWalletSpend, fallbackError: 'Failed to debit wallet.' },
+  { paths: ['/api/user/me'], handler: handleUserMe, fallbackError: 'Failed to load user profile.' },
+  { paths: ['/api/auth/google'], handler: handleAuthGoogle, fallbackError: 'Google OAuth failed.' },
+  { paths: ['/api/auth/login'], handler: handleAuthLogin, fallbackError: 'Login failed.' },
+  { paths: ['/api/auth/register', '/api/auth/signup'], handler: handleAuthRegister, fallbackError: 'Registration failed.' },
+  { paths: ['/api/wallet/ledger'], handler: handleWalletLedger, fallbackError: 'Failed to load wallet ledger.' },
+  { paths: ['/api/wallet/sync'], handler: handleWalletSyncRequest, okFlag: true, fallbackError: 'Wallet sync failed.' },
+];
 
 export default {
   async scheduled(_event, env, ctx) {
@@ -1512,146 +1070,25 @@ export default {
   },
 
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
+    const { pathname } = new URL(request.url);
+    const route = ROUTES.find((r) => r.paths.includes(pathname));
 
-    if (url.pathname === '/api/packages') {
+    if (route) {
       try {
-        return await handlePackagesRequest(request, env);
+        return await route.handler(request, env, ctx);
       } catch (err) {
-        return withVendingCors(
-          jsonResponse(
-            { success: false, error: err?.message || 'Failed to load packages.', packages: [] },
-            500
-          )
-        );
+        const payload = {
+          ...(route.okFlag ? { ok: false } : {}),
+          success: false,
+          error: err?.message || route.fallbackError,
+          ...(route.extra || {}),
+        };
+        const resp = jsonResponse(payload, 500);
+        return route.cors ? withVendingCors(resp) : resp;
       }
     }
 
-    if (url.pathname === '/api/vending/purchase') {
-      try {
-        return await handleVendingPurchaseRequest(request, env, ctx);
-      } catch (err) {
-        return withVendingCors(
-          jsonResponse(
-            { success: false, error: err?.message || 'Failed to process vending purchase.' },
-            500
-          )
-        );
-      }
-    }
-
-    if (
-      url.pathname === '/api/wallet/create-virtual-account' ||
-      url.pathname === '/api/virtual-account'
-    ) {
-      try {
-        return await handleCreateVirtualAccount(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Failed to generate virtual account.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/wallet/balance' || url.pathname === '/api/wallet') {
-      try {
-        return await handleWalletBalance(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Failed to load wallet.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/wallet/spend' || url.pathname === '/api/wallet/debit') {
-      try {
-        return await handleWalletSpend(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Failed to debit wallet.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/user/me') {
-      try {
-        return await handleUserMe(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Failed to load user profile.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/auth/google') {
-      try {
-        return await handleAuthGoogle(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Google OAuth failed.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/auth/login') {
-      try {
-        return await handleAuthLogin(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Login failed.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/auth/register' || url.pathname === '/api/auth/signup') {
-      try {
-        return await handleAuthRegister(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Registration failed.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/wallet/ledger') {
-      try {
-        return await handleWalletLedger(request, env);
-      } catch (err) {
-        return jsonResponse(
-          { success: false, error: err?.message || 'Failed to load wallet ledger.' },
-          500
-        );
-      }
-    }
-
-    if (url.pathname === '/api/wallet/sync') {
-      try {
-        return await handleWalletSyncRequest(request, env);
-      } catch (err) {
-        return new Response(
-          JSON.stringify({ ok: false, success: false, error: err?.message || 'Wallet sync failed.' }),
-          {
-            status: 500,
-            headers: { 'Content-Type': 'application/json' },
-          }
-        );
-      }
-    }
-
-    if (env?.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-
-    return new Response(JSON.stringify({ ok: false, error: 'Assets binding missing.' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    if (env?.ASSETS) return env.ASSETS.fetch(request);
+    return jsonResponse({ ok: false, error: 'Assets binding missing.' }, 500);
   },
 };
