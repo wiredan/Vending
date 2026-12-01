@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import {
   FiShield,
   FiUserCheck,
@@ -9,20 +9,41 @@ import {
   FiCpu,
   FiLayers,
   FiCheckCircle,
+  FiSun,
+  FiMoon,
+  FiLogOut,
 } from 'react-icons/fi';
 import { useAuth } from './context/AuthContext';
 import AuthPage from './pages/AuthPage';
 import UserVendingHub from './components/vending/UserVendingHub';
 import VendingTeam from './pages/VendingTeam';
 
-function GlobalCompanyBanner() {
+const THEME_SYNC_EVENT = 'datapurchase:theme-change';
+
+function resolveInitialTheme() {
+  try {
+    const saved = localStorage.getItem('datapurchase_theme');
+    if (saved === 'dark' || saved === 'white') return saved;
+  } catch {}
+  return 'white';
+}
+
+function GlobalCompanyBanner({ theme, onToggleTheme }) {
   const [expanded, setExpanded] = useState(false);
+  const { isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+  const isWhite = theme === 'white';
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login', { replace: true });
+  };
 
   return (
     <header className="w-full bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-white border-b-2 border-amber-500 shadow-md">
       <div className="max-w-5xl mx-auto px-4 py-4">
         {/* Top Bar (Always Visible) */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5">
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="text-xl sm:text-2xl font-black tracking-tight text-amber-400">
@@ -43,26 +64,56 @@ function GlobalCompanyBanner() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <a
-              href="https://datapurchase.uk"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800/95 border border-slate-700 text-slate-100 hover:border-amber-500/60 text-xs sm:text-sm font-bold transition-colors"
-            >
-              <FiGlobe className="text-amber-400 shrink-0" size={15} />
-              <span>datapurchase.uk</span>
-            </a>
+          <div className="flex flex-col items-start sm:items-end gap-2.5 shrink-0">
+            {/* Top-Right Utility Controls: Theme Switch & Logout */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={isWhite ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+                title={isWhite ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/95 border border-slate-600/80 text-amber-400 hover:bg-slate-700 hover:border-amber-400/70 text-xs font-extrabold transition-colors cursor-pointer"
+              >
+                {isWhite ? <FiMoon size={14} /> : <FiSun size={14} />}
+                <span>{isWhite ? 'Dark' : 'Light'}</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setExpanded((prev) => !prev)}
-              aria-expanded={expanded}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 text-xs sm:text-sm font-black uppercase tracking-wider transition-colors cursor-pointer"
-            >
-              <span>{expanded ? 'Hide Details' : 'Platform Details'}</span>
-              {expanded ? <FiChevronUp size={16} /> : <FiChevronDown size={16} />}
-            </button>
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  aria-label="Sign Out"
+                  title="Sign Out"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/95 border border-slate-600/80 text-slate-200 hover:text-rose-300 hover:border-rose-400/60 hover:bg-rose-950/35 text-xs font-extrabold transition-colors cursor-pointer"
+                >
+                  <FiLogOut size={14} />
+                  <span>Logout</span>
+                </button>
+              )}
+            </div>
+
+            {/* Website & Platform Details Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href="https://datapurchase.uk"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800/95 border border-slate-700 text-slate-100 hover:border-amber-500/60 text-xs sm:text-sm font-bold transition-colors"
+              >
+                <FiGlobe className="text-amber-400 shrink-0" size={15} />
+                <span>datapurchase.uk</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                aria-expanded={expanded}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 text-xs sm:text-sm font-black uppercase tracking-wider transition-colors cursor-pointer"
+              >
+                <span>{expanded ? 'Hide Details' : 'Platform Details'}</span>
+                {expanded ? <FiChevronUp size={16} /> : <FiChevronDown size={16} />}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -179,9 +230,43 @@ function ProtectedRoute({ children }) {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(resolveInitialTheme);
+
+  const applyTheme = useCallback((nextTheme) => {
+    const normalized = nextTheme === 'dark' ? 'dark' : 'white';
+    setTheme(normalized);
+    try {
+      localStorage.setItem('datapurchase_theme', normalized);
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(THEME_SYNC_EVENT, { detail: { theme: normalized } }));
+    }
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    applyTheme(theme === 'white' ? 'dark' : 'white');
+  }, [theme, applyTheme]);
+
+  useEffect(() => {
+    const onCustomThemeChange = (event) => {
+      const incoming = event?.detail?.theme;
+      if (incoming === 'dark' || incoming === 'white') {
+        setTheme(incoming);
+      }
+    };
+    window.addEventListener(THEME_SYNC_EVENT, onCustomThemeChange);
+    return () => window.removeEventListener(THEME_SYNC_EVENT, onCustomThemeChange);
+  }, []);
+
+  const isWhite = theme === 'white';
+
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900">
-      <GlobalCompanyBanner />
+    <div
+      className={`min-h-screen flex flex-col transition-colors duration-200 ${
+        isWhite ? 'bg-white text-slate-900' : 'bg-slate-950 text-white'
+      }`}
+    >
+      <GlobalCompanyBanner theme={theme} onToggleTheme={handleToggleTheme} />
       <div className="flex-1">
         <Routes>
           <Route path="/login" element={<AuthPage />} />
