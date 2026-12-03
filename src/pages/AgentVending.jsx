@@ -1,5 +1,5 @@
 /* ============================================================
-   Wiredan Vending Hub - AgentVending.jsx (Agent +45% Data Tier)
+   Wiredan Vending Hub - AgentVending.jsx (Agent Data Vending)
    Path: src/pages/AgentVending.jsx
    ============================================================ */
 
@@ -19,7 +19,7 @@ import VendingWalletCard from '../components/vending/VendingWalletCard';
 import { vendingCache } from '../utils/vendingCache';
 import { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme } from '../components/Navbar';
 
-export const AGENT_DATA_PROFIT_MARGIN_RATE = 0.45; // +45% data profit margin for Agents
+export const AGENT_DATA_PROFIT_MARGIN_RATE = 0.45;
 
 const AGENT_NETWORKS = [
   { id: 'mtn', name: 'MTN', types: ['gifting', 'share', 'sme'] },
@@ -54,17 +54,15 @@ function resolveUid(u) {
 }
 
 function computeAgentDataPrice(pkg) {
+  const serverRetail = toMoney(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
+  if (serverRetail > 0) {
+    return serverRetail;
+  }
   const basePrice = toMoney(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
   if (basePrice > 0) {
     return toMoney(basePrice * (1 + AGENT_DATA_PROFIT_MARGIN_RATE));
   }
-  const existingRetail = toMoney(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
-  if (existingRetail <= 0) return 0;
-  // If catalog returned default 50% (1.5x) price, convert cleanly to 45% (1.45x)
-  const marginPct = Number(pkg?.marginPercent);
-  if (marginPct === 45) return existingRetail;
-  const inferredBase = existingRetail / 1.5;
-  return toMoney(inferredBase * (1 + AGENT_DATA_PROFIT_MARGIN_RATE));
+  return 0;
 }
 
 function extractVirtualAccount(u) {
@@ -185,7 +183,7 @@ export default function AgentVending() {
           type: selectedDataType,
           ...(uid ? { userId: uid } : {}),
         });
-        const res = await fetch(`/api/packages?${query.toString()}`, {
+        const res = await fetch(`/api/agent-packages?${query.toString()}`, {
           headers: apiHeaders(false),
         });
         const payload = await res.json().catch(() => ({}));
@@ -243,9 +241,9 @@ export default function AgentVending() {
     }
 
     setSubmitting(true);
-    setStatusMessage('Processing Agent (+45% data tier) order...');
+    setStatusMessage('Processing Agent order...');
     try {
-      const res = await fetch('/api/vending/purchase', {
+      const res = await fetch('/api/agent-purchase', {
         method: 'POST',
         headers: apiHeaders(true),
         body: JSON.stringify({
@@ -265,7 +263,7 @@ export default function AgentVending() {
       const result = await res.json().catch(() => ({}));
       if (result.success) {
         setStatusMessage(
-          `✅ Success: ${result.message || `${activePackage.name} delivered at +45% Agent margin.`}`
+          `✅ Success: ${result.message || `${activePackage.name} delivered.`}`
         );
         if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
           const nextBal = Number(result.newBalance);
@@ -315,14 +313,14 @@ export default function AgentVending() {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2 text-emerald-600">
-                <FiSmartphone size={18} /> Agent Data Vending (+45% Margin)
+                <FiSmartphone size={18} /> Agent Data Vending
               </h1>
               <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
-                <FiShield size={11} /> Agent +45% Tier
+                <FiShield size={11} /> Agent Tier
               </span>
             </div>
             <p className={`text-xs sm:text-sm mt-1 ${subClass}`}>
-              Dedicated Agent data bundle pricing at +45% profit margin with instant D1 wallet settlement.
+              Dedicated Agent data bundle pricing with instant D1 wallet settlement.
             </p>
           </div>
         </div>
@@ -362,7 +360,7 @@ export default function AgentVending() {
               <FiCheckCircle size={14} /> Agent Pricing Active
             </div>
             <p className={subClass}>
-              Data bundles on this page use the <strong>+45%</strong> Agent margin rate. Standard users remain unchanged for now.
+              Data bundles on this page use your dedicated Agent rate.
             </p>
           </div>
         </div>
@@ -413,7 +411,7 @@ export default function AgentVending() {
           <form onSubmit={handleAgentPurchase} className="space-y-4">
             <div>
               <label className={`block text-[10px] font-bold uppercase mb-1 ${subClass}`}>
-                Select {selectedNetwork.toUpperCase()} Data Bundle (+45% Agent Rate)
+                Select {selectedNetwork.toUpperCase()} Data Bundle
               </label>
               <select
                 value={selectedProductCode}
@@ -429,7 +427,7 @@ export default function AgentVending() {
                 </option>
                 {packages.map((pkg, idx) => (
                   <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
-                    {pkg.name} — ₦{Number(pkg.agentRetailPrice || 0).toLocaleString()} (+45% Agent)
+                    {pkg.name} — ₦{Number(pkg.agentRetailPrice || 0).toLocaleString()}
                   </option>
                 ))}
               </select>
@@ -462,7 +460,7 @@ export default function AgentVending() {
               disabled={submitting}
               className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer shadow-lg transition-all"
             >
-              {submitting ? 'Processing Agent Order...' : 'Buy Agent Data Bundle (+45%)'}
+              {submitting ? 'Processing Agent Order...' : 'Buy Agent Data Bundle'}
             </button>
           </form>
         </div>
