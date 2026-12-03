@@ -3,7 +3,7 @@
    Path: src/pages/AgentVending.jsx
    ============================================================ */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FiArrowLeft,
@@ -91,10 +91,24 @@ function extractVirtualAccount(u) {
   return null;
 }
 
+function formatPricedPackages(rawList) {
+  return (Array.isArray(rawList) ? rawList : []).map((item, idx) => {
+    const code = String(
+      item?.productCode || item?.product_code || item?.id || `agent-pkg-${idx}`
+    ).trim();
+    return {
+      ...item,
+      productCode: code,
+      agentRetailPrice: computeAgentDataPrice(item),
+    };
+  });
+}
+
 export default function AgentVending() {
   const { user, token: authToken } = useAuth();
   const navigate = useNavigate();
   const uid = useMemo(() => resolveUid(user), [user]);
+  const agentCatalogCacheRef = useRef(new Map());
 
   const [theme, setTheme] = useState(() => normalizeTheme(readSavedTheme()));
   const [selectedNetwork, setSelectedNetwork] = useState('mtn');
@@ -171,44 +185,66 @@ export default function AgentVending() {
     }
   }, [selectedNetwork, selectedDataType]);
 
+  const queryAgentCatalog = useCallback(
+    async (network, type) => {
+      const query = new URLSearchParams({
+        network,
+        type,
+        ...(uid ? { userId: uid } : {}),
+      });
+      const res = await fetch(`/api/agent-packages?${query.toString()}`, {
+        headers: apiHeaders(false),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) return [];
+      const rawList = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.packages)
+        ? payload.packages
+        : [];
+      return formatPricedPackages(rawList);
+    },
+    [uid, apiHeaders]
+  );
+
   useEffect(() => {
     let active = true;
     setLoadingCatalog(true);
     setSelectedProductCode('');
 
+    const cacheKey = `${selectedNetwork}::${selectedDataType}`;
+    const cached = agentCatalogCacheRef.current.get(cacheKey);
+    if (Array.isArray(cached) && cached.length > 0) {
+      setPackages(cached);
+      setLoadingCatalog(false);
+    }
+
     (async () => {
       try {
-        const query = new URLSearchParams({
-          network: selectedNetwork,
-          type: selectedDataType,
-          ...(uid ? { userId: uid } : {}),
-        });
-        const res = await fetch(`/api/agent-packages?${query.toString()}`, {
-          headers: apiHeaders(false),
-        });
-        const payload = await res.json().catch(() => ({}));
-        const rawList = Array.isArray(payload)
-          ? payload
-          : Array.isArray(payload?.packages)
-          ? payload.packages
-          : [];
-
-        const priced = rawList.map((item, idx) => {
-          const code = String(
-            item?.productCode || item?.product_code || item?.id || `agent-pkg-${idx}`
-          ).trim();
-          return {
-            ...item,
-            productCode: code,
-            agentRetailPrice: computeAgentDataPrice(item),
-          };
-        });
-
+        let priced = await queryAgentCatalog(selectedNetwork, selectedDataType);
+        if (priced.length === 0 && selectedDataType !== 'all') {
+          priced = await queryAgentCatalog(selectedNetwork, 'all');
+        }
+        if (priced.length === 0) {
+          const sharedCached = vendingCache.get(
+            `pkgs_${selectedNetwork}_${selectedDataType}`,
+            null,
+            'shared_catalog'
+          );
+          if (Array.isArray(sharedCached) && sharedCached.length > 0) {
+            priced = formatPricedPackages(sharedCached);
+          }
+        }
         if (active) {
+          if (priced.length > 0) {
+            agentCatalogCacheRef.current.set(cacheKey, priced);
+          }
           setPackages(priced);
         }
       } catch {
-        if (active) setPackages([]);
+        if (active && (!Array.isArray(cached) || cached.length === 0)) {
+          setPackages([]);
+        }
       } finally {
         if (active) setLoadingCatalog(false);
       }
@@ -217,7 +253,7 @@ export default function AgentVending() {
     return () => {
       active = false;
     };
-  }, [selectedNetwork, selectedDataType, uid, apiHeaders]);
+  }, [selectedNetwork, selectedDataType, queryAgentCatalog]);
 
   const activePackage = useMemo(
     () => packages.find((p) => p.productCode === selectedProductCode) || null,
