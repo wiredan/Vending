@@ -137,7 +137,10 @@ function attachAgentPricing(plan, marginRate) {
 function normalizeAgentPlan(raw, index, fallbackNetwork = 'mtn', marginRate = AGENT_PROFIT_MARGIN_RATE) {
   const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
-  const productCode = planId > 0 ? String(planId) : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
+  const productCode =
+    planId > 0
+      ? String(planId)
+      : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
 
   const basePrice = extractLiveBasePrice(raw);
   const fullName = buildPlanDisplayName(raw, productCode);
@@ -233,40 +236,55 @@ async function ensureCatalogCacheTable(db) {
   return schemaReadyPromise;
 }
 
-async function persistLivePlansToD1(env, networkKey, dataType, plans) {
+async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, allNetworkPlans = []) {
   const db = env?.DB;
-  if (!db || !Array.isArray(plans) || plans.length === 0) return;
+  if (!db) return;
+
+  const toSnapshots = (list) =>
+    JSON.stringify(
+      list.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly)
+    );
 
   try {
     const ready = await ensureCatalogCacheTable(db);
     if (!ready) return;
 
-    const baseSnapshots = plans.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly);
-    const serialized = JSON.stringify(baseSnapshots);
     const now = Date.now();
-    const scopedKey = `${networkKey}::${dataType}`;
-    const allKey = `${networkKey}::all`;
+    const statements = [];
 
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(cache_key) DO UPDATE SET
-             plans_json = excluded.plans_json,
-             fetched_at = excluded.fetched_at`
-        )
-        .bind(scopedKey, networkKey, dataType, serialized, now),
-      db
-        .prepare(
-          `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
-           VALUES (?, ?, 'all', ?, ?)
-           ON CONFLICT(cache_key) DO UPDATE SET
-             plans_json = excluded.plans_json,
-             fetched_at = excluded.fetched_at`
-        )
-        .bind(allKey, networkKey, serialized, now),
-    ]);
+    if (Array.isArray(channelPlans) && channelPlans.length > 0 && dataType && dataType !== 'all') {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(cache_key) DO UPDATE SET
+               plans_json = excluded.plans_json,
+               fetched_at = excluded.fetched_at`
+          )
+          .bind(`${networkKey}::${dataType}`, networkKey, dataType, toSnapshots(channelPlans), now)
+      );
+    }
+
+    const fullNetSource =
+      Array.isArray(allNetworkPlans) && allNetworkPlans.length > 0 ? allNetworkPlans : channelPlans;
+    if (Array.isArray(fullNetSource) && fullNetSource.length > 0) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+             VALUES (?, ?, 'all', ?, ?)
+             ON CONFLICT(cache_key) DO UPDATE SET
+               plans_json = excluded.plans_json,
+               fetched_at = excluded.fetched_at`
+          )
+          .bind(`${networkKey}::all`, networkKey, toSnapshots(fullNetSource), now)
+      );
+    }
+
+    if (statements.length > 0) {
+      await db.batch(statements);
+    }
   } catch {}
 }
 
@@ -328,8 +346,7 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
-  return channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
+  return channelFiltered.length > 0 ? channelFiltered : networkPlans;
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
@@ -348,9 +365,12 @@ export async function getAgentCatalogPackages(networkParam, typeParam, env) {
 
   let finalItems = [];
   if (livePlans.length > 0) {
+    const allNetworkPlans = livePlans.filter(
+      (item) => item.network === netInfo.key && !isHidden110MbOneDayPlan(item)
+    );
     finalItems = filterAndSortForNetwork(livePlans, netInfo.key, dataType);
-    if (finalItems.length > 0) {
-      await persistLivePlansToD1(env, netInfo.key, dataType, finalItems);
+    if (finalItems.length > 0 || allNetworkPlans.length > 0) {
+      await persistLivePlansToD1(env, netInfo.key, dataType, finalItems, allNetworkPlans);
     }
   } else {
     const persistedPlans = await readPersistedPlansFromD1(env, netInfo.key, dataType, marginRate);
