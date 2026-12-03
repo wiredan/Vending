@@ -69,6 +69,9 @@ const resolveUserId = (u) =>
 const resolveUserEmail = (u) =>
     String(u?.email || readStored('email') || localStorage.getItem('userEmail') || '').trim();
 
+const isAgentAccount = (u) =>
+    String(u?.role || '').trim().toLowerCase() === 'agent' || Number(u?.is_agent ?? u?.isAgent ?? 0) === 1;
+
 function splitName(u) {
     const p = String(u?.full_name || u?.name || '').trim().split(/\s+/).filter(Boolean);
     return {
@@ -252,6 +255,12 @@ export default function UserVendingHub() {
     const [voucherListReceipts, setVoucherListReceipts] = useState([]);
 
     const isAdminUser = user?.email === 'mtlhumaid@gmail.com' || user?.role === 'admin' || Number(user?.is_admin) === 1;
+
+    useEffect(() => {
+        if (!authLoading && isAgentAccount(user)) {
+            navigate('/agent-vending', { replace: true });
+        }
+    }, [authLoading, user, navigate]);
 
     useEffect(() => {
         const onThemeSync = (event) => {
@@ -546,6 +555,10 @@ export default function UserVendingHub() {
 
     const executePurchaseFlow = async (e, overridePhone) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isAgentAccount(user)) {
+            navigate('/agent-vending', { replace: true });
+            return;
+        }
         const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
         const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
 
@@ -597,6 +610,10 @@ export default function UserVendingHub() {
 
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isAgentAccount(user)) {
+            navigate('/agent-vending', { replace: true });
+            return;
+        }
         const previewPhone = String(recipientPhone || user?.phone || '').trim();
         if (activeTab !== 'voucher' && !previewPhone) return alert('Enter recipient phone.');
         setConfirmPhoneValue(previewPhone);
@@ -605,6 +622,10 @@ export default function UserVendingHub() {
     };
 
     const handleConfirmPhoneAndProceed = async () => {
+        if (isAgentAccount(user)) {
+            navigate('/agent-vending', { replace: true });
+            return;
+        }
         const cleanedPhone = String(confirmPhoneValue || '').trim();
         if (activeTab !== 'voucher' && !cleanedPhone) return alert('Enter recipient phone.');
         setRecipientPhone(cleanedPhone);
