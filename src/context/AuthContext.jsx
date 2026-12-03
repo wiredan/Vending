@@ -31,11 +31,18 @@ function buildSanitizedUser(source, fallback = {}) {
   const computedDan = Number(src.dan_balance ?? fb.dan_balance ?? 0);
   const premiumFlag = computedDan >= 2000 ? 1 : Number(src.is_premium ?? fb.is_premium ?? 0);
 
+  const rawRole = String(src.role ?? fb.role ?? "").trim();
+  const rawAgentFlag = src.is_agent ?? src.isAgent ?? fb.is_agent ?? fb.isAgent;
+  const agentFlag =
+    Number(rawAgentFlag) === 1 || rawRole.toLowerCase() === "agent" ? 1 : 0;
   const userRole =
-    src.role ||
-    fb.role ||
-    (Number(src.is_admin) === 1 || Number(fb.is_admin) === 1 ? "admin" : "user");
-  const adminFlag = Number(src.is_admin ?? fb.is_admin ?? (userRole === "admin" ? 1 : 0));
+    rawRole ||
+    (agentFlag === 1
+      ? "agent"
+      : Number(src.is_admin) === 1 || Number(fb.is_admin) === 1
+        ? "admin"
+        : "user");
+  const adminFlag = Number(src.is_admin ?? fb.is_admin ?? (userRole.toLowerCase() === "admin" ? 1 : 0));
 
   const resolvedId = String(src.id || src.uuid || fb.id || fb.uuid || "").trim();
   const resolvedUuid = String(src.uuid || src.id || fb.uuid || fb.id || "").trim();
@@ -86,6 +93,7 @@ function buildSanitizedUser(source, fallback = {}) {
     uuid: resolvedUuid,
     role: userRole,
     is_admin: adminFlag,
+    is_agent: agentFlag,
     wallet_address: resolvedWallet,
     sidra_wallet: resolvedWallet,
     sidra_wallet_address: resolvedWallet,
