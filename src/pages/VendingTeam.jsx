@@ -163,7 +163,7 @@ export default function VendingTeam() {
               Vending Team Division
             </span>
             <span className={textMuted}>|</span>
-            <span className={`font-mono text-xs ${textMuted}`}>Active Sales Tracker</span>
+            <span className={`font-mono text-xs ${textMuted}`}>Live D1 Balances &amp; Active Sales Tracker</span>
           </div>
           <h1 className="text-2xl font-black uppercase tracking-wider flex items-center gap-2.5 text-emerald-600 dark:text-emerald-400">
             <FiUsers className="animate-pulse" /> Vending Team Daily Records
@@ -198,7 +198,7 @@ export default function VendingTeam() {
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
             }`}
           >
-            &larr; Vending Hub
+            ← Vending Hub
           </button>
 
           <button
@@ -218,7 +218,7 @@ export default function VendingTeam() {
             Total Team Revenue
           </span>
           <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-            &#8358;{toNum(summary.totalRevenue).toLocaleString()}
+            ₦{toNum(summary.totalRevenue).toLocaleString()}
           </div>
           <p className={`text-[10px] font-mono ${textMuted}`}>Cumulative recorded sales</p>
         </div>
@@ -266,14 +266,14 @@ export default function VendingTeam() {
                   Locked Funds (mtlhumaid@gmail.com)
                 </h2>
                 <p className={`text-[11px] font-mono ${textMuted}`}>
-                  All locked / held balances across accounts
+                  All locked / held balances synchronized from D1
                 </p>
               </div>
             </div>
             <div className="text-left sm:text-right font-mono">
               <span className={`text-[10px] uppercase block ${textMuted}`}>Total Locked Funds</span>
               <span className="text-xl font-black text-amber-600 dark:text-amber-400">
-                &#8358;{lockedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                ₦{lockedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
           </div>
@@ -281,7 +281,7 @@ export default function VendingTeam() {
           {lockedFundsBreakdown.length === 0 ? (
             <div className={`p-4 rounded-2xl border font-mono text-xs flex items-center justify-between ${subCardBgClass}`}>
               <span className={textMuted}>No locked funds items currently recorded.</span>
-              <span className="font-bold text-emerald-600">&#8358;{lockedTotal.toFixed(2)}</span>
+              <span className="font-bold text-emerald-600">₦{lockedTotal.toFixed(2)}</span>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -291,7 +291,7 @@ export default function VendingTeam() {
                     <th className="pb-2.5 pr-3">Account / User</th>
                     <th className="pb-2.5 pr-3">Lock Details</th>
                     <th className="pb-2.5 pr-3">Status</th>
-                    <th className="pb-2.5 text-right">Locked Amount (&#8358;)</th>
+                    <th className="pb-2.5 text-right">Locked Amount (₦)</th>
                   </tr>
                 </thead>
                 <tbody className={`divide-y ${isLight ? 'divide-slate-100' : 'divide-slate-800/60'}`}>
@@ -309,7 +309,7 @@ export default function VendingTeam() {
                         </span>
                       </td>
                       <td className="py-2.5 text-right font-black text-amber-600 dark:text-amber-400">
-                        &#8358;{toNum(item.locked_amount ?? item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ₦{toNum(item.locked_amount ?? item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                     </tr>
                   ))}
@@ -320,7 +320,7 @@ export default function VendingTeam() {
         </div>
       )}
 
-      {/* D1 Full User Directory & Available Fiat Wallets */}
+      {/* D1 Full User Directory & Live Virtual/Fiat Wallets */}
       <VendingUserDirectory
         users={userDirectory}
         loading={loading}
@@ -356,7 +356,7 @@ export default function VendingTeam() {
                       {toNum(day.volumeGB)} GB
                     </span>
                     <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                      &#8358;{toNum(day.revenue).toLocaleString()}
+                      ₦{toNum(day.revenue).toLocaleString()}
                     </div>
                   </div>
                 </div>
@@ -368,7 +368,7 @@ export default function VendingTeam() {
         {/* Operator Performance */}
         <div className={`border rounded-3xl p-5 space-y-4 transition-all ${cardBgClass}`}>
           <h3 className="text-xs font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-wider flex items-center gap-2">
-            <FiUsers /> Operator / Agent Performance (45% Agent Data Tier)
+            <FiUsers /> Operator / Agent Performance
           </h3>
           <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
             {loading ? (
@@ -413,7 +413,7 @@ export default function VendingTeam() {
                         {toNum(agent.volumeGB)} GB
                       </span>
                       <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                        &#8358;{toNum(agent.revenueGenerated).toLocaleString()}
+                        ₦{toNum(agent.revenueGenerated).toLocaleString()}
                       </div>
                     </div>
                   </div>
@@ -453,7 +453,7 @@ export default function VendingTeam() {
                 <th className="pb-3 pr-3">Timestamp</th>
                 <th className="pb-3 pr-3">User Name &amp; UUID</th>
                 <th className="pb-3 pr-3">Product / Plan</th>
-                <th className="pb-3 text-right">Amount (&#8358;)</th>
+                <th className="pb-3 text-right">Amount (₦)</th>
               </tr>
             </thead>
             <tbody className={`divide-y ${isLight ? 'divide-slate-100' : 'divide-slate-800/60'}`}>
@@ -502,7 +502,7 @@ export default function VendingTeam() {
                         {sale.productName || sale.product_name || sale.productId || sale.product_id}
                       </td>
                       <td className="py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                        &#8358;{toNum(sale.price || sale.amount).toLocaleString()}
+                        ₦{toNum(sale.price || sale.amount).toLocaleString()}
                       </td>
                     </tr>
                   );
