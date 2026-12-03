@@ -51,7 +51,7 @@ async function verifyAgentCaller(db, callerId) {
   }
 
   const userRow = await db
-    .prepare('SELECT id, uuid, email, role, is_agent FROM users WHERE id = ? OR uuid = ? LIMIT 1')
+    .prepare('SELECT id, uuid, email, role FROM users WHERE id = ? OR uuid = ? LIMIT 1')
     .bind(cleanId, cleanId)
     .first();
 
@@ -74,20 +74,26 @@ function toAgentPackage(pkg) {
   const isAirtimeOrVoucher = dataType === 'airtime' || dataType === 'voucher';
 
   if (isAirtimeOrVoucher) {
-    const flatPrice = toMoney(cleanPkg.basePrice ?? cleanPkg.retailPrice ?? cleanPkg.price ?? cleanPkg.amount ?? 0);
+    const flatPrice = toMoney(
+      cleanPkg.basePrice ?? cleanPkg.retailPrice ?? cleanPkg.price ?? cleanPkg.amount ?? 0
+    );
     return {
       ...cleanPkg,
       ...(flatPrice > 0 ? { retailPrice: flatPrice, price: flatPrice } : {}),
     };
   }
 
-  const explicitBase = toMoney(cleanPkg.basePrice ?? cleanPkg.reseller_price ?? cleanPkg.cost ?? 0);
+  const explicitBase = toMoney(
+    cleanPkg.basePrice ?? cleanPkg.reseller_price ?? cleanPkg.cost ?? 0
+  );
   let agentPrice = 0;
 
   if (explicitBase > 0) {
     agentPrice = toMoney(explicitBase * (1 + AGENT_DATA_MARGIN_RATE));
   } else {
-    const rawRetail = toMoney(cleanPkg.retailPrice ?? cleanPkg.price ?? cleanPkg.amount ?? 0);
+    const rawRetail = toMoney(
+      cleanPkg.retailPrice ?? cleanPkg.price ?? cleanPkg.amount ?? 0
+    );
     if (rawRetail > 0) {
       const priorMarginPct = Number(marginPercent);
       const divisor =
@@ -121,13 +127,18 @@ export async function onRequestGet(context) {
   try {
     if (!env?.DB) {
       return withCors(
-        createJsonResponse({ success: false, error: 'Database binding DB is missing.', packages: [] }, 500)
+        createJsonResponse(
+          { success: false, error: 'Database binding DB is missing.', packages: [] },
+          500
+        )
       );
     }
 
     const url = new URL(request.url);
-    const network = String(url.searchParams.get('network') || 'mtn').trim().toLowerCase() || 'mtn';
-    const type = String(url.searchParams.get('type') || 'all').trim().toLowerCase() || 'all';
+    const network =
+      String(url.searchParams.get('network') || 'mtn').trim().toLowerCase() || 'mtn';
+    const type =
+      String(url.searchParams.get('type') || 'all').trim().toLowerCase() || 'all';
     const callerId = String(
       url.searchParams.get('userId') ||
         url.searchParams.get('user_id') ||
