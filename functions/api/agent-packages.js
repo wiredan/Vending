@@ -51,8 +51,10 @@ async function verifyAgentCaller(db, callerId) {
   }
 
   const userRow = await db
-    .prepare('SELECT id, uuid, email, role FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-    .bind(cleanId, cleanId)
+    .prepare(
+      'SELECT id, uuid, email, role FROM users WHERE id = ? OR uuid = ? OR LOWER(email) = LOWER(?) LIMIT 1'
+    )
+    .bind(cleanId, cleanId, cleanId)
     .first();
 
   if (!userRow) {
@@ -66,11 +68,71 @@ async function verifyAgentCaller(db, callerId) {
   return { ok: true, user: userRow };
 }
 
+function parseCachedPlansJson(plansJson) {
+  if (Array.isArray(plansJson)) return plansJson;
+  if (typeof plansJson !== 'string' || !plansJson.trim()) return [];
+  try {
+    const parsed = JSON.parse(plansJson);
+    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed?.packages)) return parsed.packages;
+    if (Array.isArray(parsed?.plans)) return parsed.plans;
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+async function loadFallbackCachedPackages(db, network, type) {
+  if (!db) return [];
+  const net = String(network || '').trim().toLowerCase();
+  const dt = String(type || 'all').trim().toLowerCase() || 'all';
+  if (!net) return [];
+
+  const candidateKeys =
+    dt && dt !== 'all' ? [`${net}::${dt}`, `${net}::all`] : [`${net}::all`];
+
+  for (const key of candidateKeys) {
+    try {
+      const row = await db
+        .prepare('SELECT plans_json FROM meledata_catalog_cache WHERE cache_key = ? LIMIT 1')
+        .bind(key)
+        .first();
+      const list = parseCachedPlansJson(row?.plans_json);
+      if (list.length > 0) {
+        return list;
+      }
+    } catch {
+      // Ignore fallback cache read errors and continue
+    }
+  }
+
+  if (dt && dt !== 'all') {
+    try {
+      const row = await db
+        .prepare(
+          'SELECT plans_json FROM meledata_catalog_cache WHERE LOWER(network) = ? AND LOWER(data_type) = ? ORDER BY fetched_at DESC LIMIT 1'
+        )
+        .bind(net, dt)
+        .first();
+      const list = parseCachedPlansJson(row?.plans_json);
+      if (list.length > 0) {
+        return list;
+      }
+    } catch {
+      // Ignore fallback cache read errors
+    }
+  }
+
+  return [];
+}
+
 function toAgentPackage(pkg) {
   if (!pkg || typeof pkg !== 'object') return pkg;
 
   const { marginPercent, ...cleanPkg } = pkg;
-  const dataType = String(cleanPkg.dataType || '').trim().toLowerCase();
+  const dataType = String(cleanPkg.dataType || cleanPkg.data_type || '')
+    .trim()
+    .toLowerCase();
   const isAirtimeOrVoucher = dataType === 'airtime' || dataType === 'voucher';
 
   if (isAirtimeOrVoucher) {
@@ -79,7 +141,9 @@ function toAgentPackage(pkg) {
     );
     return {
       ...cleanPkg,
-      ...(flatPrice > 0 ? { retailPrice: flatPrice, price: flatPrice } : {}),
+      ...(flatPrice > 0
+        ? { retailPrice: flatPrice, price: flatPrice, agentRetailPrice: flatPrice }
+        : {}),
     };
   }
 
@@ -107,7 +171,9 @@ function toAgentPackage(pkg) {
 
   return {
     ...cleanPkg,
-    ...(agentPrice > 0 ? { retailPrice: agentPrice, price: agentPrice } : {}),
+    ...(agentPrice > 0
+      ? { retailPrice: agentPrice, price: agentPrice, agentRetailPrice: agentPrice }
+      : {}),
   };
 }
 
@@ -142,6 +208,7 @@ export async function onRequestGet(context) {
     const callerId = String(
       url.searchParams.get('userId') ||
         url.searchParams.get('user_id') ||
+        url.searchParams.get('email') ||
         request.headers.get('X-User-Id') ||
         ''
     ).trim();
@@ -153,7 +220,20 @@ export async function onRequestGet(context) {
       );
     }
 
-    const packages = await getCatalogPackages(network, type, env);
+    let packages = [];
+    try {
+      const fetched = await getCatalogPackages(network, type, env);
+      if (Array.isArray(fetched)) {
+        packages = fetched;
+      }
+    } catch {
+      packages = [];
+    }
+
+    if (!Array.isArray(packages) || packages.length === 0) {
+      packages = await loadFallbackCachedPackages(env.DB, network, type);
+    }
+
     const agentPackages = Array.isArray(packages) ? packages.map(toAgentPackage) : [];
 
     return withCors(
