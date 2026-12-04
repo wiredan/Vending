@@ -23,7 +23,7 @@ export function toMoneyNumber(val) {
 export function resolveAgentMarginRate(marginOrEnv) {
   const rawValue =
     marginOrEnv && typeof marginOrEnv === 'object'
-      ? marginOrEnv.AGENT_PROFIT_MARGIN_RATE
+      ? (marginOrEnv.AGENT_DATA_MARGIN_RATE ?? marginOrEnv.AGENT_PROFIT_MARGIN_RATE)
       : marginOrEnv;
 
   if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
