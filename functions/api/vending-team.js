@@ -9,6 +9,35 @@ function extractGbFromName(name) {
   return 0;
 }
 
+function toMoney(val) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+}
+
+async function fetchLockedFundsFromD1(db) {
+  if (!db) return { totalLockedFunds: 0, lockedFundsBreakdown: [] };
+
+  try {
+    const tableCheck = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('locked_funds', 'escrow_locks', 'wallet_locks') LIMIT 1")
+      .first();
+
+    if (tableCheck?.name) {
+      const tbl = tableCheck.name;
+      const rowsRes = await db.prepare(`SELECT * FROM ${tbl} LIMIT 200`).all();
+      const rows = Array.isArray(rowsRes?.results) ? rowsRes.results : [];
+      const total = rows.reduce((sum, r) => {
+        const status = String(r.status || '').toLowerCase();
+        if (status && status !== 'locked' && status !== 'active' && status !== 'held') return sum;
+        return sum + toMoney(r.locked_amount ?? r.amount ?? r.balance ?? 0);
+      }, 0);
+      return { totalLockedFunds: toMoney(total), lockedFundsBreakdown: rows };
+    }
+  } catch {}
+
+  return { totalLockedFunds: 0, lockedFundsBreakdown: [] };
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
 
@@ -18,10 +47,12 @@ export async function onRequestGet(context) {
     }
 
     const callerId = String(request.headers.get('X-User-Id') || '').trim();
-    if (callerId) {
+    const callerEmailHeader = String(request.headers.get('X-User-Email') || '').trim().toLowerCase();
+    if (callerId || callerEmailHeader) {
+      const lookupVal = callerId || callerEmailHeader;
       const caller = await env.DB
         .prepare('SELECT id, uuid, email, role, is_admin FROM users WHERE id = ? OR uuid = ? OR LOWER(email) = LOWER(?) LIMIT 1')
-        .bind(callerId, callerId, callerId)
+        .bind(lookupVal, lookupVal, lookupVal)
         .first();
       const allowed =
         caller &&
@@ -33,10 +64,16 @@ export async function onRequestGet(context) {
       }
     }
 
+    const totalsRow = await env.DB
+      .prepare('SELECT COUNT(*) AS total_users_count, COALESCE(SUM(CAST(COALESCE(balance, 0) AS REAL)), 0) AS total_all_users_balance FROM users')
+      .first();
+
     const usersRes = await env.DB
-      .prepare('SELECT id, uuid, email, full_name, role, is_admin, balance, virtual_account_number, virtual_bank_name, virtual_account_name, created_at FROM users ORDER BY created_at DESC LIMIT 200')
+      .prepare('SELECT id, uuid, email, full_name, role, is_admin, balance, virtual_account_number, virtual_bank_name, virtual_account_name, created_at FROM users ORDER BY CAST(COALESCE(balance, 0) AS REAL) DESC, created_at DESC LIMIT 500')
       .all();
     const userDirectory = Array.isArray(usersRes?.results) ? usersRes.results : [];
+
+    const { totalLockedFunds, lockedFundsBreakdown } = await fetchLockedFundsFromD1(env.DB);
 
     const ordersRes = await env.DB
       .prepare('SELECT * FROM vending_orders ORDER BY created_at DESC LIMIT 200')
@@ -90,6 +127,8 @@ export async function onRequestGet(context) {
 
     const dailyBreakdown = Array.from(dailyMap.values());
     const agentPerformance = Array.from(agentMap.values());
+    const allUsersBalance = toMoney(totalsRow?.total_all_users_balance);
+    const allUsersCount = Number(totalsRow?.total_users_count ?? userDirectory.length) || 0;
 
     return jsonResponse({
       success: true,
@@ -98,9 +137,12 @@ export async function onRequestGet(context) {
         totalVolumeGB,
         totalOrders: orders.length,
         activeAgents: agentPerformance.length,
-        totalUsers: userDirectory.length,
+        totalUsers: allUsersCount,
+        totalAllUsersBalance: allUsersBalance,
+        totalLockedFunds,
       },
       userDirectory,
+      lockedFundsBreakdown,
       dailyBreakdown,
       agentPerformance,
       recentSales,
