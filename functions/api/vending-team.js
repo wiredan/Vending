@@ -1,5 +1,8 @@
 import { jsonResponse } from './auth/_helpers.js';
 
+const TEAM_ALLOWED_IDS = new Set(['9642037183']);
+const TEAM_ALLOWED_EMAILS = new Set(['mtlhumaid@gmail.com']);
+
 function extractGbFromName(name) {
   const str = String(name || '');
   const gbMatch = str.match(/(\d+(?:\.\d+)?)\s*GB/i);
@@ -12,6 +15,24 @@ function extractGbFromName(name) {
 function toMoney(val) {
   const n = Number(val);
   return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+}
+
+function isTeamAuthorizedRecord(caller, fallbackId = '', fallbackEmail = '') {
+  const idVal = String(caller?.id ?? fallbackId ?? '').trim();
+  const uuidVal = String(caller?.uuid ?? '').trim();
+  const emailVal = String(caller?.email ?? fallbackEmail ?? '').trim().toLowerCase();
+  const roleVal = String(caller?.role ?? '').trim().toLowerCase();
+  const isAdminFlag = Number(caller?.is_admin ?? caller?.isAdmin ?? 0) === 1;
+
+  return (
+    TEAM_ALLOWED_IDS.has(idVal) ||
+    TEAM_ALLOWED_IDS.has(uuidVal) ||
+    TEAM_ALLOWED_EMAILS.has(emailVal) ||
+    roleVal === 'admin' ||
+    roleVal === 'super_admin' ||
+    roleVal === 'agent' ||
+    isAdminFlag
+  );
 }
 
 async function fetchLockedFundsFromD1(db) {
@@ -93,11 +114,7 @@ export async function onRequestGet(context) {
           .bind(lookupVal, lookupVal, lookupVal)
           .first();
 
-        const allowed =
-          caller &&
-          (String(caller.email).toLowerCase() === 'mtlhumaid@gmail.com' ||
-            caller.role === 'admin' ||
-            Number(caller.is_admin) === 1);
+        const allowed = isTeamAuthorizedRecord(caller, callerId, callerEmailHeader);
 
         if (!allowed) {
           return jsonResponse(
