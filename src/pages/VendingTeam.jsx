@@ -21,6 +21,7 @@ import { useNavigate } from 'react-router-dom';
 import VendingUserDirectory from '../components/vending/VendingUserDirectory';
 
 const LOCKED_FUNDS_ADMIN_EMAIL = 'mtlhumaid@gmail.com';
+const AUTO_SYNC_INTERVAL_MS = 30000;
 
 function toNum(val) {
   const num = Number(val);
@@ -49,6 +50,8 @@ export default function VendingTeam() {
   const { token, user, loading: authLoading } = authContext || {};
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
+  const [syncError, setSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
   const [theme, setTheme] = useState('light');
   const [copiedId, setCopiedId] = useState('');
   const [purchaseQuery, setPurchaseQuery] = useState('');
@@ -79,6 +82,12 @@ export default function VendingTeam() {
   const effectiveUser = useMemo(() => user || readStoredUser() || {}, [user]);
   const callerEmail = String(effectiveUser?.email || '').trim().toLowerCase();
   const callerRole = String(effectiveUser?.role || '').trim().toLowerCase();
+  const callerUserId = String(
+    effectiveUser?.uuid ||
+      effectiveUser?.id ||
+      localStorage.getItem('userId') ||
+      ''
+  ).trim();
   const canViewLockedFunds = callerEmail === LOCKED_FUNDS_ADMIN_EMAIL;
   const isAuthorizedUser =
     canViewLockedFunds ||
@@ -86,24 +95,21 @@ export default function VendingTeam() {
     callerRole === 'super_admin' ||
     Number(effectiveUser?.is_admin ?? effectiveUser?.isAdmin ?? 0) === 1;
 
-  const fetchTeamSales = useCallback(async () => {
-    setLoading(true);
+  const fetchTeamSales = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
-      const userId =
-        effectiveUser?.uuid ||
-        effectiveUser?.id ||
-        localStorage.getItem('userId') ||
-        '';
       const res = await fetch('/api/vending-team', {
         cache: 'no-store',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(userId ? { 'X-User-Id': userId } : {}),
+          ...(callerUserId ? { 'X-User-Id': callerUserId } : {}),
           ...(callerEmail ? { 'X-User-Email': callerEmail } : {}),
         },
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setSyncError('');
+        setLastSyncedAt(new Date().toLocaleTimeString());
         setTeamData((prev) => ({
           ...prev,
           ...data,
@@ -119,13 +125,16 @@ export default function VendingTeam() {
           agentPerformance: Array.isArray(data.agentPerformance) ? data.agentPerformance : [],
           recentSales: Array.isArray(data.recentSales) ? data.recentSales : [],
         }));
+      } else {
+        setSyncError(data?.error || `Failed to sync D1 balances (HTTP ${res.status}).`);
       }
     } catch (err) {
       console.error('Vending Team Sync Error:', err);
+      setSyncError(err?.message || 'Network error while syncing D1 balances.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [token, effectiveUser, callerEmail]);
+  }, [token, callerUserId, callerEmail]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -134,6 +143,22 @@ export default function VendingTeam() {
       return;
     }
     fetchTeamSales();
+
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchTeamSales({ silent: true });
+      }
+    }, AUTO_SYNC_INTERVAL_MS);
+
+    const handleFocus = () => {
+      fetchTeamSales({ silent: true });
+    };
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, [authLoading, isAuthorizedUser, navigate, fetchTeamSales]);
 
   const toggleTheme = () => {
@@ -216,7 +241,9 @@ export default function VendingTeam() {
               Vending Team Division
             </span>
             <span className={textMuted}>|</span>
-            <span className={`font-mono text-xs ${textMuted}`}>Live D1 Balances &amp; Active Sales Tracker</span>
+            <span className={`font-mono text-xs ${textMuted}`}>
+              Live D1 Balances &amp; Active Sales Tracker{lastSyncedAt ? ` • Synced ${lastSyncedAt}` : ''}
+            </span>
           </div>
           <h1 className="text-2xl font-black uppercase tracking-wider flex items-center gap-2.5 text-emerald-600 dark:text-emerald-400">
             <FiUsers className="animate-pulse" /> Vending Team Daily Records
@@ -256,13 +283,26 @@ export default function VendingTeam() {
 
           <button
             type="button"
-            onClick={fetchTeamSales}
+            onClick={() => fetchTeamSales()}
             className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg shadow-emerald-500/20 flex items-center gap-2"
           >
             <FiRefreshCw className={loading ? 'animate-spin' : ''} /> Sync Team Ledger
           </button>
         </div>
       </div>
+
+      {syncError && (
+        <div className="p-3.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-xs flex items-center justify-between gap-3">
+          <span>D1 Sync Notice: {syncError}</span>
+          <button
+            type="button"
+            onClick={() => fetchTeamSales()}
+            className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-black uppercase text-[10px] cursor-pointer shrink-0"
+          >
+            Retry Now
+          </button>
+        </div>
+      )}
 
       {/* Executive All-Users Balance & System Locked Funds Bar */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
