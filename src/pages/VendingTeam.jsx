@@ -3,7 +3,7 @@
    Path: src/pages/VendingTeam.jsx
    ============================================================ */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   FiUsers,
   FiCalendar,
@@ -20,18 +20,39 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import VendingUserDirectory from '../components/vending/VendingUserDirectory';
 
+const LOCKED_FUNDS_ADMIN_EMAIL = 'mtlhumaid@gmail.com';
+
 function toNum(val) {
   const num = Number(val);
   return Number.isFinite(num) ? num : 0;
 }
 
+function formatFullMoney(val) {
+  const num = toNum(val);
+  const hasDecimals = Math.abs(num % 1) > 0;
+  return num.toLocaleString(undefined, {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem('agritrade_user') || 'null');
+  } catch {
+    return null;
+  }
+}
+
 export default function VendingTeam() {
-  const { token, user } = useAuth();
+  const authContext = useAuth();
+  const { token, user, loading: authLoading } = authContext || {};
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState('light');
   const [copiedId, setCopiedId] = useState('');
   const [purchaseQuery, setPurchaseQuery] = useState('');
+  const copyTimerRef = useRef(null);
   const [teamData, setTeamData] = useState({
     summary: {
       totalRevenue: 0,
@@ -48,27 +69,36 @@ export default function VendingTeam() {
     recentSales: [],
   });
 
-  const callerEmail = String(user?.email || '').trim().toLowerCase();
-  const canViewLockedFunds = callerEmail === 'mtlhumaid@gmail.com';
-  const isAuthorizedUser =
-    canViewLockedFunds || user?.role === 'admin' || Number(user?.is_admin) === 1;
-
   useEffect(() => {
-    if (!isAuthorizedUser) {
-      navigate('/vending');
-      return;
-    }
-    fetchTeamSales();
-  }, [token, user, isAuthorizedUser, navigate]);
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
-  const fetchTeamSales = async () => {
+  const effectiveUser = useMemo(() => user || readStoredUser() || {}, [user]);
+  const callerEmail = String(effectiveUser?.email || '').trim().toLowerCase();
+  const callerRole = String(effectiveUser?.role || '').trim().toLowerCase();
+  const canViewLockedFunds = callerEmail === LOCKED_FUNDS_ADMIN_EMAIL;
+  const isAuthorizedUser =
+    canViewLockedFunds ||
+    callerRole === 'admin' ||
+    callerRole === 'super_admin' ||
+    Number(effectiveUser?.is_admin ?? effectiveUser?.isAdmin ?? 0) === 1;
+
+  const fetchTeamSales = useCallback(async () => {
     setLoading(true);
     try {
-      const userId = user?.uuid || user?.id || localStorage.getItem('userId') || '';
+      const userId =
+        effectiveUser?.uuid ||
+        effectiveUser?.id ||
+        localStorage.getItem('userId') ||
+        '';
       const res = await fetch('/api/vending-team', {
+        cache: 'no-store',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(userId ? { 'X-User-Id': userId } : {}),
+          ...(callerEmail ? { 'X-User-Email': callerEmail } : {}),
         },
       });
       const data = await res.json();
@@ -94,7 +124,16 @@ export default function VendingTeam() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token, effectiveUser, callerEmail]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthorizedUser) {
+      navigate('/vending');
+      return;
+    }
+    fetchTeamSales();
+  }, [authLoading, isAuthorizedUser, navigate, fetchTeamSales]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
@@ -104,7 +143,8 @@ export default function VendingTeam() {
     if (!val) return;
     navigator.clipboard?.writeText(String(val)).catch(() => {});
     setCopiedId(String(val));
-    setTimeout(() => setCopiedId(''), 1800);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId(''), 1800);
   };
 
   const {
@@ -115,6 +155,10 @@ export default function VendingTeam() {
     agentPerformance = [],
     recentSales = [],
   } = teamData;
+
+  const totalUserVirtualBalance = useMemo(() => {
+    return userDirectory.reduce((sum, u) => sum + toNum(u?.balance), 0);
+  }, [userDirectory]);
 
   const lockedTotal = useMemo(() => {
     if (summary?.totalLockedFunds !== undefined && Number.isFinite(Number(summary.totalLockedFunds))) {
@@ -217,8 +261,8 @@ export default function VendingTeam() {
           <span className={`text-[10px] font-bold uppercase tracking-wider ${textMuted}`}>
             Total Team Revenue
           </span>
-          <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-            ₦{toNum(summary.totalRevenue).toLocaleString()}
+          <div className="text-2xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+            ₦{formatFullMoney(summary.totalRevenue)}
           </div>
           <p className={`text-[10px] font-mono ${textMuted}`}>Cumulative recorded sales</p>
         </div>
@@ -226,7 +270,7 @@ export default function VendingTeam() {
           <span className={`text-[10px] font-bold uppercase tracking-wider ${textMuted}`}>
             Total Data Volume
           </span>
-          <div className="text-2xl font-black font-mono text-amber-500 dark:text-amber-400">
+          <div className="text-2xl font-black font-mono tabular-nums text-amber-500 dark:text-amber-400">
             {toNum(summary.totalVolumeGB)} GB
           </div>
           <p className={`text-[10px] font-mono ${textMuted}`}>Delivered data bundles</p>
@@ -235,7 +279,7 @@ export default function VendingTeam() {
           <span className={`text-[10px] font-bold uppercase tracking-wider ${textMuted}`}>
             Total Orders
           </span>
-          <div className="text-2xl font-black font-mono text-blue-600 dark:text-blue-400">
+          <div className="text-2xl font-black font-mono tabular-nums text-blue-600 dark:text-blue-400">
             {toNum(summary.totalOrders)}
           </div>
           <p className={`text-[10px] font-mono ${textMuted}`}>Successful transactions</p>
@@ -244,11 +288,11 @@ export default function VendingTeam() {
           <span className={`text-[10px] font-bold uppercase tracking-wider ${textMuted}`}>
             Active Operators
           </span>
-          <div className="text-2xl font-black font-mono text-purple-600 dark:text-purple-400">
+          <div className="text-2xl font-black font-mono tabular-nums text-purple-600 dark:text-purple-400">
             {toNum(summary.activeAgents)}
           </div>
           <p className={`text-[10px] font-mono ${textMuted}`}>
-            Contributing agents ({userDirectory.length} total users)
+            Contributing agents ({userDirectory.length} total users • ₦{formatFullMoney(totalUserVirtualBalance)} VA pool)
           </p>
         </div>
       </div>
@@ -263,7 +307,7 @@ export default function VendingTeam() {
               </span>
               <div>
                 <h2 className="text-xs font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Locked Funds (mtlhumaid@gmail.com)
+                  Locked Funds ({LOCKED_FUNDS_ADMIN_EMAIL})
                 </h2>
                 <p className={`text-[11px] font-mono ${textMuted}`}>
                   All locked / held balances synchronized from D1
@@ -272,7 +316,7 @@ export default function VendingTeam() {
             </div>
             <div className="text-left sm:text-right font-mono">
               <span className={`text-[10px] uppercase block ${textMuted}`}>Total Locked Funds</span>
-              <span className="text-xl font-black text-amber-600 dark:text-amber-400">
+              <span className="text-xl font-black tabular-nums text-amber-600 dark:text-amber-400">
                 ₦{lockedTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
@@ -281,7 +325,7 @@ export default function VendingTeam() {
           {lockedFundsBreakdown.length === 0 ? (
             <div className={`p-4 rounded-2xl border font-mono text-xs flex items-center justify-between ${subCardBgClass}`}>
               <span className={textMuted}>No locked funds items currently recorded.</span>
-              <span className="font-bold text-emerald-600">₦{lockedTotal.toFixed(2)}</span>
+              <span className="font-bold tabular-nums text-emerald-600">₦{lockedTotal.toFixed(2)}</span>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -308,7 +352,7 @@ export default function VendingTeam() {
                           {item.status || 'LOCKED'}
                         </span>
                       </td>
-                      <td className="py-2.5 text-right font-black text-amber-600 dark:text-amber-400">
+                      <td className="py-2.5 text-right font-black tabular-nums text-amber-600 dark:text-amber-400">
                         ₦{toNum(item.locked_amount ?? item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                     </tr>
@@ -352,11 +396,11 @@ export default function VendingTeam() {
                     <div className={`text-[10px] ${textMuted}`}>{day.totalOrders} orders processed</div>
                   </div>
                   <div className="text-right">
-                    <span className="font-black text-amber-500 dark:text-amber-400">
+                    <span className="font-black tabular-nums text-amber-500 dark:text-amber-400">
                       {toNum(day.volumeGB)} GB
                     </span>
-                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                      ₦{toNum(day.revenue).toLocaleString()}
+                    <div className="text-[10px] tabular-nums text-emerald-600 dark:text-emerald-400">
+                      ₦{formatFullMoney(day.revenue)}
                     </div>
                   </div>
                 </div>
@@ -409,11 +453,11 @@ export default function VendingTeam() {
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <span className="font-black text-blue-600 dark:text-blue-400">
+                      <span className="font-black tabular-nums text-blue-600 dark:text-blue-400">
                         {toNum(agent.volumeGB)} GB
                       </span>
-                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                        ₦{toNum(agent.revenueGenerated).toLocaleString()}
+                      <div className="text-[10px] tabular-nums text-emerald-600 dark:text-emerald-400">
+                        ₦{formatFullMoney(agent.revenueGenerated)}
                       </div>
                     </div>
                   </div>
@@ -501,8 +545,8 @@ export default function VendingTeam() {
                       <td className={`py-3 pr-3 font-bold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
                         {sale.productName || sale.product_name || sale.productId || sale.product_id}
                       </td>
-                      <td className="py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                        ₦{toNum(sale.price || sale.amount).toLocaleString()}
+                      <td className="py-3 text-right font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        ₦{formatFullMoney(sale.price || sale.amount)}
                       </td>
                     </tr>
                   );
