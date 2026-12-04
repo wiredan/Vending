@@ -60,6 +60,7 @@ export default function VendingTeam() {
       totalOrders: 0,
       activeAgents: 0,
       totalUsers: 0,
+      totalAllUsersBalance: 0,
       totalLockedFunds: 0,
     },
     userDirectory: [],
@@ -156,9 +157,12 @@ export default function VendingTeam() {
     recentSales = [],
   } = teamData;
 
-  const totalUserVirtualBalance = useMemo(() => {
+  const totalAllUsersBalance = useMemo(() => {
+    if (summary?.totalAllUsersBalance !== undefined && Number.isFinite(Number(summary.totalAllUsersBalance))) {
+      return Number(summary.totalAllUsersBalance);
+    }
     return userDirectory.reduce((sum, u) => sum + toNum(u?.balance), 0);
-  }, [userDirectory]);
+  }, [summary, userDirectory]);
 
   const lockedTotal = useMemo(() => {
     if (summary?.totalLockedFunds !== undefined && Number.isFinite(Number(summary.totalLockedFunds))) {
@@ -169,6 +173,11 @@ export default function VendingTeam() {
       0
     );
   }, [summary, lockedFundsBreakdown]);
+
+  const totalUsersCount = useMemo(() => {
+    const count = Number(summary?.totalUsers);
+    return Number.isFinite(count) && count > 0 ? count : userDirectory.length;
+  }, [summary, userDirectory]);
 
   const filteredSales = useMemo(() => {
     const q = String(purchaseQuery || '').trim().toLowerCase();
@@ -255,6 +264,43 @@ export default function VendingTeam() {
         </div>
       </div>
 
+      {/* Executive All-Users Balance & System Locked Funds Bar */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={`border-2 border-emerald-500/35 rounded-3xl p-5 flex items-center justify-between gap-4 transition-all ${cardBgClass}`}>
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">
+              Total All-Users Balance (D1)
+            </span>
+            <div className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+              ₦{formatFullMoney(totalAllUsersBalance)}
+            </div>
+            <p className={`text-[11px] font-mono mt-1 ${textMuted}`}>
+              Across {totalUsersCount.toLocaleString()} registered D1 user accounts
+            </p>
+          </div>
+          <div className="p-3 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-xs font-black">
+            ALL USERS
+          </div>
+        </div>
+
+        <div className={`border-2 border-amber-500/35 rounded-3xl p-5 flex items-center justify-between gap-4 transition-all ${cardBgClass}`}>
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 block">
+              Total Locked Funds in System
+            </span>
+            <div className="text-2xl sm:text-3xl font-black font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+              ₦{formatFullMoney(lockedTotal)}
+            </div>
+            <p className={`text-[11px] font-mono mt-1 ${textMuted}`}>
+              Real-time locked / held funds synchronized from D1
+            </p>
+          </div>
+          <div className="p-3 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+            <FiLock size={20} />
+          </div>
+        </div>
+      </div>
+
       {/* Summary Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className={`border rounded-2xl p-5 space-y-1 transition-all ${cardBgClass}`}>
@@ -292,7 +338,7 @@ export default function VendingTeam() {
             {toNum(summary.activeAgents)}
           </div>
           <p className={`text-[10px] font-mono ${textMuted}`}>
-            Contributing agents ({userDirectory.length} total users • ₦{formatFullMoney(totalUserVirtualBalance)} VA pool)
+            Contributing agents ({totalUsersCount} total users • ₦{formatFullMoney(totalAllUsersBalance)} pool)
           </p>
         </div>
       </div>
