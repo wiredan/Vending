@@ -18,6 +18,7 @@ import {
   FiPackage,
   FiSend,
   FiSearch,
+  FiUsers,
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import VendingWalletCard from '../components/vending/VendingWalletCard';
@@ -476,6 +477,14 @@ export default function AgentVending() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap text-xs">
+          <button
+            type="button"
+            onClick={() => navigate('/vending-team')}
+            className={`px-3.5 py-2 rounded-xl border flex items-center gap-1.5 font-extrabold uppercase tracking-wider cursor-pointer transition-all hover:border-emerald-500/70 ${cardClass}`}
+          >
+            <FiUsers size={14} className="text-emerald-600" />
+            <span>Vending Team</span>
+          </button>
           <div className={`px-3.5 py-2 rounded-xl border flex items-center gap-2 font-bold ${innerClass}`}>
             <FiGlobe size={14} className="text-emerald-600" />
             <span>{allNetworkBundles.length} All-Network Plans</span>
