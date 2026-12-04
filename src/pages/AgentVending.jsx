@@ -126,6 +126,21 @@ function formatPricedPackages(rawList, fallbackNetwork = 'mtn', fallbackDataType
   });
 }
 
+function mergeBundlesSorted(lists) {
+  const deduped = new Map();
+  for (const group of lists) {
+    for (const item of Array.isArray(group) ? group : []) {
+      const key = `${item.network || 'net'}::${item.dataType || 'data'}::${item.productCode}::${item.name}`;
+      if (!deduped.has(key)) {
+        deduped.set(key, item);
+      }
+    }
+  }
+  return Array.from(deduped.values()).sort(
+    (a, b) => Number(a.agentRetailPrice || 0) - Number(b.agentRetailPrice || 0)
+  );
+}
+
 export default function AgentVending() {
   const { user, token: authToken } = useAuth();
   const navigate = useNavigate();
@@ -213,23 +228,27 @@ export default function AgentVending() {
 
   const queryAgentCatalog = useCallback(
     async (network, type) => {
-      const query = new URLSearchParams({
-        network,
-        type,
-        ...(uid ? { userId: uid } : {}),
-      });
-      const res = await fetch(`/api/agent-packages?${query.toString()}`, {
-        cache: 'no-store',
-        headers: apiHeaders(false),
-      });
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) return [];
-      const rawList = Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload?.packages)
-        ? payload.packages
-        : [];
-      return formatPricedPackages(rawList, network, type);
+      try {
+        const query = new URLSearchParams({
+          network,
+          type,
+          ...(uid ? { userId: uid } : {}),
+        });
+        const res = await fetch(`/api/agent-packages?${query.toString()}`, {
+          cache: 'no-store',
+          headers: apiHeaders(false),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) return [];
+        const rawList = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.packages)
+          ? payload.packages
+          : [];
+        return formatPricedPackages(rawList, network, type);
+      } catch {
+        return [];
+      }
     },
     [uid, apiHeaders]
   );
@@ -265,6 +284,7 @@ export default function AgentVending() {
         if (active) {
           if (priced.length > 0) {
             agentCatalogCacheRef.current.set(cacheKey, priced);
+            setAllNetworkBundles((prev) => mergeBundlesSorted([prev, priced]));
           }
           setPackages(priced);
         }
@@ -287,9 +307,9 @@ export default function AgentVending() {
     setLoadingAllNetworks(true);
 
     (async () => {
-      try {
-        const results = await Promise.all(
-          AGENT_NETWORKS.map(async (net) => {
+      const results = await Promise.all(
+        AGENT_NETWORKS.map(async (net) => {
+          try {
             const cacheKey = `${net.id}::all`;
             const memHit = agentCatalogCacheRef.current.get(cacheKey);
             if (Array.isArray(memHit) && memHit.length > 0) {
@@ -300,14 +320,7 @@ export default function AgentVending() {
               const channelLists = await Promise.all(
                 net.types.map((ch) => queryAgentCatalog(net.id, ch))
               );
-              const deduped = new Map();
-              for (const group of channelLists) {
-                for (const item of group) {
-                  const key = `${net.id}::${item.productCode}::${item.name}`;
-                  if (!deduped.has(key)) deduped.set(key, item);
-                }
-              }
-              list = Array.from(deduped.values());
+              list = mergeBundlesSorted(channelLists);
             }
             if (list.length === 0) {
               const sharedAll = vendingCache.get(`pkgs_${net.id}_all`, null, 'shared_catalog');
@@ -319,19 +332,18 @@ export default function AgentVending() {
               agentCatalogCacheRef.current.set(cacheKey, list);
             }
             return list;
-          })
-        );
+          } catch {
+            return [];
+          }
+        })
+      );
 
-        if (active) {
-          const combined = results
-            .flat()
-            .sort((a, b) => Number(a.agentRetailPrice || 0) - Number(b.agentRetailPrice || 0));
-          setAllNetworkBundles(combined);
-        }
-      } catch {
-        if (active) setAllNetworkBundles([]);
-      } finally {
-        if (active) setLoadingAllNetworks(false);
+      if (active) {
+        setAllNetworkBundles((prev) => {
+          const merged = mergeBundlesSorted([prev, ...results]);
+          return merged;
+        });
+        setLoadingAllNetworks(false);
       }
     })();
 
