@@ -13,6 +13,12 @@ import {
   FiCheckCircle,
   FiAward,
   FiZap,
+  FiGlobe,
+  FiPhoneCall,
+  FiPackage,
+  FiSend,
+  FiSearch,
+  FiPercent,
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import VendingWalletCard from '../components/vending/VendingWalletCard';
@@ -32,6 +38,14 @@ function toMoney(val) {
   const num = Number(val);
   if (!Number.isFinite(num)) return 0;
   return Number(num.toFixed(2));
+}
+
+function formatNaira(val) {
+  const clean = toMoney(val);
+  return `₦${clean.toLocaleString(undefined, {
+    minimumFractionDigits: Number.isInteger(clean) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 function readStoredField(key) {
@@ -54,13 +68,13 @@ function resolveUid(u) {
 }
 
 function computeAgentDataPrice(pkg) {
-  const serverRetail = toMoney(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
-  if (serverRetail > 0) {
-    return serverRetail;
-  }
   const basePrice = toMoney(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
   if (basePrice > 0) {
     return toMoney(basePrice * (1 + AGENT_DATA_PROFIT_MARGIN_RATE));
+  }
+  const serverRetail = toMoney(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
+  if (serverRetail > 0) {
+    return serverRetail;
   }
   return 0;
 }
@@ -91,13 +105,21 @@ function extractVirtualAccount(u) {
   return null;
 }
 
-function formatPricedPackages(rawList) {
+function formatPricedPackages(rawList, fallbackNetwork = 'mtn', fallbackDataType = 'data') {
   return (Array.isArray(rawList) ? rawList : []).map((item, idx) => {
+    const net = String(item?.network || item?.networkSlug || fallbackNetwork)
+      .trim()
+      .toLowerCase();
+    const dt = String(item?.dataType || item?.data_type || fallbackDataType)
+      .trim()
+      .toLowerCase();
     const code = String(
-      item?.productCode || item?.product_code || item?.id || `agent-pkg-${idx}`
+      item?.productCode || item?.product_code || item?.id || `${net}-${idx}`
     ).trim();
     return {
       ...item,
+      network: net,
+      dataType: dt,
       productCode: code,
       agentRetailPrice: computeAgentDataPrice(item),
     };
@@ -114,7 +136,11 @@ export default function AgentVending() {
   const [selectedNetwork, setSelectedNetwork] = useState('mtn');
   const [selectedDataType, setSelectedDataType] = useState('gifting');
   const [packages, setPackages] = useState([]);
+  const [allNetworkBundles, setAllNetworkBundles] = useState([]);
+  const [catalogViewMode, setCatalogViewMode] = useState('all'); // 'all' | 'selected'
+  const [bundleSearch, setBundleSearch] = useState('');
   const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [loadingAllNetworks, setLoadingAllNetworks] = useState(false);
   const [selectedProductCode, setSelectedProductCode] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -203,7 +229,7 @@ export default function AgentVending() {
         : Array.isArray(payload?.packages)
         ? payload.packages
         : [];
-      return formatPricedPackages(rawList);
+      return formatPricedPackages(rawList, network, type);
     },
     [uid, apiHeaders]
   );
@@ -233,7 +259,7 @@ export default function AgentVending() {
             'shared_catalog'
           );
           if (Array.isArray(sharedCached) && sharedCached.length > 0) {
-            priced = formatPricedPackages(sharedCached);
+            priced = formatPricedPackages(sharedCached, selectedNetwork, selectedDataType);
           }
         }
         if (active) {
@@ -256,10 +282,95 @@ export default function AgentVending() {
     };
   }, [selectedNetwork, selectedDataType, queryAgentCatalog]);
 
+  useEffect(() => {
+    let active = true;
+    setLoadingAllNetworks(true);
+
+    (async () => {
+      try {
+        const results = await Promise.all(
+          AGENT_NETWORKS.map(async (net) => {
+            const cacheKey = `${net.id}::all`;
+            const memHit = agentCatalogCacheRef.current.get(cacheKey);
+            if (Array.isArray(memHit) && memHit.length > 0) {
+              return memHit;
+            }
+            let list = await queryAgentCatalog(net.id, 'all');
+            if (list.length === 0) {
+              const channelLists = await Promise.all(
+                net.types.map((ch) => queryAgentCatalog(net.id, ch))
+              );
+              const deduped = new Map();
+              for (const group of channelLists) {
+                for (const item of group) {
+                  const key = `${net.id}::${item.productCode}::${item.name}`;
+                  if (!deduped.has(key)) deduped.set(key, item);
+                }
+              }
+              list = Array.from(deduped.values());
+            }
+            if (list.length === 0) {
+              const sharedAll = vendingCache.get(`pkgs_${net.id}_all`, null, 'shared_catalog');
+              if (Array.isArray(sharedAll) && sharedAll.length > 0) {
+                list = formatPricedPackages(sharedAll, net.id, 'all');
+              }
+            }
+            if (list.length > 0) {
+              agentCatalogCacheRef.current.set(cacheKey, list);
+            }
+            return list;
+          })
+        );
+
+        if (active) {
+          const combined = results
+            .flat()
+            .sort((a, b) => Number(a.agentRetailPrice || 0) - Number(b.agentRetailPrice || 0));
+          setAllNetworkBundles(combined);
+        }
+      } catch {
+        if (active) setAllNetworkBundles([]);
+      } finally {
+        if (active) setLoadingAllNetworks(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [queryAgentCatalog]);
+
   const activePackage = useMemo(
-    () => packages.find((p) => p.productCode === selectedProductCode) || null,
-    [packages, selectedProductCode]
+    () =>
+      packages.find((p) => p.productCode === selectedProductCode) ||
+      allNetworkBundles.find((p) => p.productCode === selectedProductCode) ||
+      null,
+    [packages, allNetworkBundles, selectedProductCode]
   );
+
+  const visibleCatalogBundles = useMemo(() => {
+    const sourceList = catalogViewMode === 'all' ? allNetworkBundles : packages;
+    const term = String(bundleSearch || '').trim().toLowerCase();
+    if (!term) return sourceList;
+    return sourceList.filter((item) => {
+      const hay = `${item.name || ''} ${item.network || ''} ${item.dataType || ''} ${item.productCode || ''}`.toLowerCase();
+      return hay.includes(term);
+    });
+  }, [catalogViewMode, allNetworkBundles, packages, bundleSearch]);
+
+  const handleSelectBundleCard = useCallback((pkg) => {
+    if (!pkg) return;
+    if (pkg.network && AGENT_NETWORKS.some((n) => n.id === pkg.network)) {
+      setSelectedNetwork(pkg.network);
+    }
+    if (pkg.dataType) {
+      const netObj = AGENT_NETWORKS.find((n) => n.id === (pkg.network || selectedNetwork));
+      if (netObj?.types?.includes(pkg.dataType)) {
+        setSelectedDataType(pkg.dataType);
+      }
+    }
+    setSelectedProductCode(pkg.productCode);
+  }, [selectedNetwork]);
 
   const handleAgentPurchase = async (e) => {
     e.preventDefault();
@@ -285,7 +396,7 @@ export default function AgentVending() {
         headers: apiHeaders(true),
         body: JSON.stringify({
           type: 'data',
-          network: selectedNetwork,
+          network: activePackage.network || selectedNetwork,
           dataType: activePackage.dataType || selectedDataType,
           productCode: activePackage.productCode,
           planName: activePackage.name,
@@ -322,61 +433,85 @@ export default function AgentVending() {
   const isOk = statusMessage.startsWith('✅');
 
   const shellClass = isBrown
-    ? 'bg-gradient-to-br from-[#f8f2ea] via-[#f3e9dc] to-[#eadbc8] text-[#3b2818] border-[#d6c3ad]'
-    : 'bg-gradient-to-br from-slate-100/80 via-white to-emerald-50/40 text-slate-900 border-slate-200/85';
+    ? 'bg-gradient-to-br from-[#f8f2ea] via-[#f3e9dc] to-[#eadbc8] text-[#3b2818] border-[#d6c3ad] shadow-[0_24px_60px_-18px_rgba(92,61,36,0.16)]'
+    : 'bg-gradient-to-br from-slate-100/90 via-white to-emerald-50/50 text-slate-900 border-slate-200/90 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.12)]';
   const cardClass = isBrown
-    ? 'bg-[#fffaf4]/95 border-[#d8c4ac] shadow-sm'
-    : 'bg-white/95 border-slate-200/85 shadow-sm';
+    ? 'bg-[#fffaf4]/95 border-[#d8c4ac] shadow-[0_12px_32px_-12px_rgba(92,61,36,0.10)]'
+    : 'bg-white/95 border-slate-200/85 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08)]';
   const innerClass = isBrown
     ? 'bg-[#f4ebe0]/95 border-[#dac6ad]'
     : 'bg-slate-50/90 border-slate-200/85';
   const subClass = isBrown ? 'text-[#6e5037]' : 'text-slate-600';
   const inputClass = isBrown
-    ? 'bg-[#fffdf9] border-[#c8ae8e] text-[#3b2818]'
-    : 'bg-white border-slate-300 text-slate-900';
+    ? 'bg-[#fffdf9] border-[#c8ae8e] text-[#3b2818] focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20'
+    : 'bg-white border-slate-300 text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20';
+
+  const agentMarginPct = Math.round(AGENT_DATA_PROFIT_MARGIN_RATE * 100);
 
   return (
-    <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans rounded-3xl border ${shellClass}`}>
-      <header className="mb-6 pb-5 border-b border-current/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3">
+    <div className={`max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 font-sans rounded-3xl border transition-colors duration-200 ${shellClass}`}>
+      <header className="mb-6 pb-5 border-b border-current/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
           <button
             type="button"
             onClick={() => navigate('/vending')}
-            className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${cardClass}`}
+            className={`p-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-all hover:border-emerald-500/70 ${cardClass}`}
           >
             <FiArrowLeft size={15} />
             <span>Back</span>
           </button>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg sm:text-2xl font-black tracking-tight flex items-center gap-2 text-emerald-600">
-                <FiSmartphone size={18} /> Agent Data Vending
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                <FiSmartphone size={18} />
+              </span>
+              <h1 className="text-lg sm:text-2xl font-black tracking-tight text-emerald-600">
+                Agent Data Vending Hub
               </h1>
               <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
-                <FiShield size={11} /> Agent Tier
+                <FiShield size={11} /> Verified Agent Tier
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 border border-amber-500/30">
+                <FiPercent size={11} /> {agentMarginPct}% Agent Margin
               </span>
             </div>
             <p className={`text-xs sm:text-sm mt-1 ${subClass}`}>
-              Dedicated Agent data bundle pricing with instant D1 wallet settlement.
+              Preferential multi-network data bundle pricing with instant D1 wallet settlement.
             </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap text-xs">
+          <div className={`px-3.5 py-2 rounded-xl border flex items-center gap-2 font-bold ${innerClass}`}>
+            <FiGlobe size={14} className="text-emerald-600" />
+            <span>{allNetworkBundles.length} All-Network Plans</span>
+          </div>
+          <div className={`px-3.5 py-2 rounded-xl border flex items-center gap-2 font-bold ${innerClass}`}>
+            <FiPackage size={14} className="text-amber-600" />
+            <span>{packages.length} Route Plans</span>
           </div>
         </div>
       </header>
 
       {statusMessage && (
         <div
-          className={`mb-5 p-4 rounded-2xl border flex items-start gap-3 ${
+          className={`mb-5 p-4 rounded-2xl border flex items-start gap-3 transition-all ${
             isOk
               ? 'bg-emerald-50/95 border-emerald-300 text-emerald-950'
               : 'bg-amber-50/95 border-amber-300 text-amber-950'
           }`}
         >
-          <div className={`p-2 rounded-xl ${isOk ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'}`}>
+          <div className={`p-2 rounded-xl shrink-0 ${isOk ? 'bg-emerald-500 text-slate-950' : 'bg-amber-500 text-slate-950'}`}>
             {isOk ? <FiAward size={16} /> : <FiZap size={16} />}
           </div>
-          <p className="text-xs font-bold flex-1 pt-1">
-            {statusMessage.replace(/^[✅❌]\s*/, '')}
-          </p>
+          <div className="flex-1 min-w-0">
+            <span className="text-[10px] font-black uppercase tracking-widest opacity-80">
+              {isOk ? 'Fulfillment Confirmed' : 'Order Notice'}
+            </span>
+            <p className="text-xs font-bold mt-0.5 break-words">
+              {statusMessage.replace(/^[✅❌]\s*/, '')}
+            </p>
+          </div>
         </div>
       )}
 
@@ -392,114 +527,231 @@ export default function AgentVending() {
             onOpenModal={() => navigate('/vending')}
           />
 
-          <div className={`p-4 rounded-2xl border space-y-2 text-xs ${cardClass}`}>
+          <div className={`p-4 rounded-2xl border space-y-2.5 text-xs ${cardClass}`}>
             <div className="flex items-center gap-2 font-black uppercase text-[11px] text-emerald-600">
-              <FiCheckCircle size={14} /> Agent Pricing Active
+              <FiCheckCircle size={14} /> Agent Pricing Advantage
             </div>
             <p className={subClass}>
-              Data bundles on this page use your dedicated Agent rate.
+              Bundles on this desk apply the {agentMarginPct}% Agent margin rather than standard user rates, and settle directly from your D1 balance.
             </p>
           </div>
         </div>
 
-        <div className={`lg:col-span-8 p-5 sm:p-6 rounded-3xl border space-y-4 ${cardClass}`}>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {AGENT_NETWORKS.map((net) => {
-              const active = selectedNetwork === net.id;
-              return (
-                <button
-                  key={net.id}
-                  type="button"
-                  onClick={() => setSelectedNetwork(net.id)}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider border cursor-pointer transition-all ${
-                    active
-                      ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
-                      : `${innerClass} hover:border-emerald-500/60`
-                  }`}
-                >
-                  {net.name}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className={`p-3 rounded-2xl border flex items-center gap-2 overflow-x-auto ${innerClass}`}>
-            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600 flex items-center gap-1 shrink-0">
-              <FiLayers size={13} /> Channel:
-            </span>
-            {(
-              AGENT_NETWORKS.find((n) => n.id === selectedNetwork)?.types || ['gifting']
-            ).map((ch) => (
-              <button
-                key={ch}
-                type="button"
-                onClick={() => setSelectedDataType(ch)}
-                className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase border cursor-pointer shrink-0 ${
-                  selectedDataType === ch
-                    ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                    : `${cardClass}`
-                }`}
-              >
-                {ch}
-              </button>
-            ))}
-          </div>
-
-          <form onSubmit={handleAgentPurchase} className="space-y-4">
-            <div>
-              <label className={`block text-[10px] font-bold uppercase mb-1 ${subClass}`}>
-                Select {selectedNetwork.toUpperCase()} Data Bundle
-              </label>
-              <select
-                value={selectedProductCode}
-                onChange={(e) => setSelectedProductCode(e.target.value)}
-                className={`w-full border rounded-xl px-4 py-3 text-xs outline-none cursor-pointer ${inputClass}`}
-              >
-                <option value="">
-                  {loadingCatalog
-                    ? 'Loading Agent bundles...'
-                    : packages.length > 0
-                    ? '-- Choose Agent Data Plan --'
-                    : '-- No plans available for this route --'}
-                </option>
-                {packages.map((pkg, idx) => (
-                  <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
-                    {pkg.name} — ₦{Number(pkg.agentRetailPrice || 0).toLocaleString()}
-                  </option>
-                ))}
-              </select>
+        <div className="lg:col-span-8 space-y-5">
+          <div className={`p-5 sm:p-6 rounded-3xl border space-y-4 ${cardClass}`}>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {AGENT_NETWORKS.map((net) => {
+                const active = selectedNetwork === net.id;
+                return (
+                  <button
+                    key={net.id}
+                    type="button"
+                    onClick={() => setSelectedNetwork(net.id)}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider border cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+                      active
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
+                        : `${innerClass} hover:border-emerald-500/60`
+                    }`}
+                  >
+                    <FiGlobe size={13} />
+                    <span>{net.name}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            <div>
-              <label className={`block text-[10px] font-bold uppercase mb-1 ${subClass}`}>
-                Recipient Phone Number
-              </label>
+            <div className={`p-3 rounded-2xl border flex items-center gap-2 overflow-x-auto ${innerClass}`}>
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-600 flex items-center gap-1 shrink-0">
+                <FiLayers size={13} /> Channel:
+              </span>
+              {(
+                AGENT_NETWORKS.find((n) => n.id === selectedNetwork)?.types || ['gifting']
+              ).map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => setSelectedDataType(ch)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold uppercase border cursor-pointer shrink-0 transition-all ${
+                    selectedDataType === ch
+                      ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                      : `${cardClass}`
+                  }`}
+                >
+                  {ch}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleAgentPurchase} className="space-y-4">
+              <div>
+                <label className={`flex items-center gap-1.5 text-[10px] font-bold uppercase mb-1.5 ${subClass}`}>
+                  <FiPackage size={12} className="text-emerald-600" />
+                  <span>Select {selectedNetwork.toUpperCase()} Data Bundle</span>
+                </label>
+                <select
+                  value={selectedProductCode}
+                  onChange={(e) => setSelectedProductCode(e.target.value)}
+                  className={`w-full border rounded-xl px-4 py-3 text-xs font-semibold outline-none cursor-pointer transition-all ${inputClass}`}
+                >
+                  <option value="">
+                    {loadingCatalog
+                      ? 'Loading Agent bundles...'
+                      : packages.length > 0
+                      ? '-- Choose Agent Data Plan --'
+                      : '-- No plans available for this route --'}
+                  </option>
+                  {packages.map((pkg, idx) => (
+                    <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
+                      {pkg.name} — {formatNaira(pkg.agentRetailPrice || 0)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={`flex items-center gap-1.5 text-[10px] font-bold uppercase mb-1.5 ${subClass}`}>
+                  <FiPhoneCall size={12} className="text-emerald-600" />
+                  <span>Recipient Phone Number</span>
+                </label>
+                <input
+                  type="tel"
+                  placeholder="08012345678"
+                  value={recipientPhone}
+                  onChange={(e) => setRecipientPhone(e.target.value)}
+                  className={`w-full border rounded-xl px-4 py-3 text-xs font-semibold outline-none transition-all ${inputClass}`}
+                />
+              </div>
+
+              {activePackage && (
+                <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs ${innerClass}`}>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-700">
+                        {String(activePackage.network || selectedNetwork).toUpperCase()}
+                      </span>
+                      <span className={`text-[10px] font-bold uppercase ${subClass}`}>
+                        {activePackage.dataType || selectedDataType}
+                      </span>
+                    </div>
+                    <p className="font-bold truncate mt-1">{activePackage.name}</p>
+                  </div>
+                  <span className="font-mono font-black text-sm text-emerald-600 shrink-0">
+                    {formatNaira(activePackage.agentRetailPrice || 0)}
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-60 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer shadow-lg transition-all flex items-center justify-center gap-2"
+              >
+                <FiSend size={14} />
+                <span>{submitting ? 'Processing Agent Order...' : 'Buy Agent Data Bundle'}</span>
+              </button>
+            </form>
+          </div>
+
+          <div className={`p-5 sm:p-6 rounded-3xl border space-y-4 ${cardClass}`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-black tracking-tight flex items-center gap-2">
+                  <FiGlobe size={16} className="text-emerald-600" />
+                  <span>
+                    {catalogViewMode === 'all'
+                      ? 'All Available Data Bundles (All Networks)'
+                      : `${selectedNetwork.toUpperCase()} ${selectedDataType.toUpperCase()} Bundles`}
+                  </span>
+                </h2>
+                <p className={`text-xs mt-0.5 ${subClass}`}>
+                  Tap any bundle below to select it for instant Agent fulfillment.
+                </p>
+              </div>
+
+              <div className={`p-1 rounded-xl border inline-flex self-start sm:self-auto ${innerClass}`}>
+                <button
+                  type="button"
+                  onClick={() => setCatalogViewMode('all')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase cursor-pointer transition-all ${
+                    catalogViewMode === 'all'
+                      ? 'bg-emerald-500 text-slate-950 shadow-2xs'
+                      : subClass
+                  }`}
+                >
+                  All Networks ({allNetworkBundles.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCatalogViewMode('selected')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase cursor-pointer transition-all ${
+                    catalogViewMode === 'selected'
+                      ? 'bg-emerald-500 text-slate-950 shadow-2xs'
+                      : subClass
+                  }`}
+                >
+                  Active Route ({packages.length})
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <FiSearch
+                size={14}
+                className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${subClass}`}
+              />
               <input
-                type="tel"
-                placeholder="08012345678"
-                value={recipientPhone}
-                onChange={(e) => setRecipientPhone(e.target.value)}
-                className={`w-full border rounded-xl px-4 py-3 text-xs outline-none ${inputClass}`}
+                type="text"
+                value={bundleSearch}
+                onChange={(e) => setBundleSearch(e.target.value)}
+                placeholder="Filter by plan size, validity, network (MTN, GLO, Airtel, 9mobile), or channel..."
+                className={`w-full border rounded-xl pl-9 pr-4 py-2.5 text-xs outline-none transition-all ${inputClass}`}
               />
             </div>
 
-            {activePackage && (
-              <div className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs font-mono ${innerClass}`}>
-                <span className="font-bold truncate pr-3">{activePackage.name}</span>
-                <span className="font-black text-emerald-600 shrink-0">
-                  ₦{Number(activePackage.agentRetailPrice || 0).toLocaleString()}
-                </span>
+            {(catalogViewMode === 'all' ? loadingAllNetworks : loadingCatalog) ? (
+              <div className="py-10 text-center space-y-2">
+                <div className="w-7 h-7 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className={`text-xs font-semibold ${subClass}`}>Loading Agent data catalog...</p>
+              </div>
+            ) : visibleCatalogBundles.length === 0 ? (
+              <div className={`p-6 rounded-2xl border text-center text-xs ${innerClass} ${subClass}`}>
+                No matching Agent data bundles found.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
+                {visibleCatalogBundles.map((pkg, idx) => {
+                  const isChosen = selectedProductCode === pkg.productCode;
+                  return (
+                    <button
+                      key={`${pkg.network || 'net'}-${pkg.productCode}-${idx}`}
+                      type="button"
+                      onClick={() => handleSelectBundleCard(pkg)}
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                        isChosen
+                          ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/25'
+                          : `${innerClass} hover:border-emerald-500/50`
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-700">
+                            {String(pkg.network || selectedNetwork).toUpperCase()}
+                          </span>
+                          <span className={`text-[10px] font-bold uppercase ${subClass}`}>
+                            {pkg.dataType || selectedDataType}
+                          </span>
+                        </div>
+                        <p className="text-xs font-extrabold truncate mt-1">{pkg.name}</p>
+                      </div>
+                      <span className="font-mono text-xs font-black text-emerald-600 shrink-0">
+                        {formatNaira(pkg.agentRetailPrice || 0)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer shadow-lg transition-all"
-            >
-              {submitting ? 'Processing Agent Order...' : 'Buy Agent Data Bundle'}
-            </button>
-          </form>
+          </div>
         </div>
       </div>
     </div>
