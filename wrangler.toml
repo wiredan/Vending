@@ -3,6 +3,7 @@ main = "scheduled-wallet-sync/src/index.js"
 compatibility_date = "2026-11-01"
 
 [vars]
+AGENT_DATA_MARGIN_RATE = "45"
 DATA_PROFIT_MARGIN_RATE = "50"
 PAYSTACK_PUBLIC_KEY = "pk_live_244d4b45d3b79ca0d636a195f7cbb52faf4ed7ba"
 
