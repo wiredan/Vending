@@ -35,7 +35,7 @@ function withCors(response) {
 function toMoney(val) {
   const num = Number(val);
   if (!Number.isFinite(num)) return 0;
-  return Math.round(num);
+  return Number(num.toFixed(2));
 }
 
 function resolveMarginRate(rawValue, fallbackRate) {
