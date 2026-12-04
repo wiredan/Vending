@@ -311,15 +311,22 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
     const normalizedType = String(dataType || 'all').trim().toLowerCase() || 'all';
     const scopedKey = agentCacheKey(networkKey, normalizedType);
     const allKey = agentCacheKey(networkKey, 'all');
+    const standardScopedKey = `${networkKey}::${normalizedType}`;
+    const standardAllKey = `${networkKey}::all`;
     const row = await db
       .prepare(
         `SELECT plans_json
          FROM meledata_catalog_cache
-         WHERE cache_key IN (?, ?)
-         ORDER BY CASE WHEN cache_key = ? THEN 0 ELSE 1 END, fetched_at DESC
+         WHERE cache_key IN (?, ?, ?, ?)
+         ORDER BY CASE cache_key
+           WHEN ? THEN 0
+           WHEN ? THEN 1
+           WHEN ? THEN 2
+           ELSE 3
+         END, fetched_at DESC
          LIMIT 1`
       )
-      .bind(scopedKey, allKey, scopedKey)
+      .bind(scopedKey, allKey, standardScopedKey, standardAllKey, scopedKey, allKey, standardScopedKey)
       .first();
 
     if (!row?.plans_json) return [];
@@ -358,7 +365,12 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .filter((item) => item.network === networkKey && !isHidden110MbOneDayPlan(item))
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
-  return networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
+  const channelMatches = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
+  if (channelMatches.length > 0) {
+    return channelMatches;
+  }
+
+  return String(dataType || 'all').trim().toLowerCase() !== 'all' ? networkPlans : [];
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
