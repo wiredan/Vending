@@ -20,8 +20,7 @@ function toMoneyNumber(val) {
 function isAgentRecord(row) {
   if (!row || typeof row !== 'object') return false;
   const role = String(row.role || '').trim().toLowerCase();
-  const flag = Number(row.is_agent ?? row.isAgent ?? 0) === 1;
-  return role === 'agent' || flag;
+  return role === 'agent';
 }
 
 function parseRate(raw, fallback) {
