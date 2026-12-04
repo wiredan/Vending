@@ -30,7 +30,7 @@ export function resolveTierMarginRate(userRow, env = {}, isData = true) {
   if (!isData) return 0;
 
   if (isAgentUser(userRow)) {
-    const customAgent = env?.AGENT_DATA_PROFIT_MARGIN_RATE;
+    const customAgent = env?.AGENT_DATA_PROFIT_MARGIN_RATE ?? env?.AGENT_DATA_MARGIN_RATE;
     return normalizeMarginRate(customAgent, AGENT_DATA_PROFIT_MARGIN_RATE);
   }
 
