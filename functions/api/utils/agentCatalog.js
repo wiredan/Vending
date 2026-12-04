@@ -236,6 +236,11 @@ async function ensureCatalogCacheTable(db) {
   return schemaReadyPromise;
 }
 
+function agentCacheKey(networkKey, dataType = 'all') {
+  const dt = String(dataType || 'all').trim().toLowerCase() || 'all';
+  return `agent::${networkKey}::${dt}`;
+}
+
 async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, allNetworkPlans = []) {
   const db = env?.DB;
   if (!db) return;
@@ -251,8 +256,9 @@ async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, all
 
     const now = Date.now();
     const statements = [];
+    const normalizedType = String(dataType || 'all').trim().toLowerCase() || 'all';
 
-    if (Array.isArray(channelPlans) && channelPlans.length > 0 && dataType && dataType !== 'all') {
+    if (Array.isArray(channelPlans) && channelPlans.length > 0 && normalizedType !== 'all') {
       statements.push(
         db
           .prepare(
@@ -262,7 +268,13 @@ async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, all
                plans_json = excluded.plans_json,
                fetched_at = excluded.fetched_at`
           )
-          .bind(`${networkKey}::${dataType}`, networkKey, dataType, toSnapshots(channelPlans), now)
+          .bind(
+            agentCacheKey(networkKey, normalizedType),
+            networkKey,
+            `agent_${normalizedType}`,
+            toSnapshots(channelPlans),
+            now
+          )
       );
     }
 
@@ -273,12 +285,12 @@ async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, all
         db
           .prepare(
             `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
-             VALUES (?, ?, 'all', ?, ?)
+             VALUES (?, ?, 'agent_all', ?, ?)
              ON CONFLICT(cache_key) DO UPDATE SET
                plans_json = excluded.plans_json,
                fetched_at = excluded.fetched_at`
           )
-          .bind(`${networkKey}::all`, networkKey, toSnapshots(fullNetSource), now)
+          .bind(agentCacheKey(networkKey, 'all'), networkKey, toSnapshots(fullNetSource), now)
       );
     }
 
@@ -296,8 +308,9 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
     const ready = await ensureCatalogCacheTable(db);
     if (!ready) return [];
 
-    const scopedKey = `${networkKey}::${dataType}`;
-    const allKey = `${networkKey}::all`;
+    const normalizedType = String(dataType || 'all').trim().toLowerCase() || 'all';
+    const scopedKey = agentCacheKey(networkKey, normalizedType);
+    const allKey = agentCacheKey(networkKey, 'all');
     const row = await db
       .prepare(
         `SELECT plans_json
@@ -345,13 +358,12 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .filter((item) => item.network === networkKey && !isHidden110MbOneDayPlan(item))
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
-  const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  return channelFiltered.length > 0 ? channelFiltered : networkPlans;
+  return networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
   const netInfo = resolveMeleNetwork(networkParam);
-  const dataType = String(typeParam || 'all').trim().toLowerCase();
+  const dataType = String(typeParam || 'all').trim().toLowerCase() || 'all';
   const marginRate = resolveAgentMarginRate(env);
   const cacheKey = `agent::${netInfo.key}::${dataType}::${marginRate}`;
 
@@ -383,3 +395,5 @@ export async function getAgentCatalogPackages(networkParam, typeParam, env) {
 
   return finalItems;
 }
+
+export const getCatalogPackages = getAgentCatalogPackages;
