@@ -193,6 +193,7 @@ export default function AgentVending() {
         ...(uid ? { userId: uid } : {}),
       });
       const res = await fetch(`/api/agent-packages?${query.toString()}`, {
+        cache: 'no-store',
         headers: apiHeaders(false),
       });
       const payload = await res.json().catch(() => ({}));
