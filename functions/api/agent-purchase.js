@@ -23,6 +23,16 @@ function isAgentRecord(row) {
   return role === 'agent' || flag;
 }
 
+function resolveAgentRate(env) {
+  const raw = env?.AGENT_DATA_MARGIN_RATE ?? env?.AGENT_PROFIT_MARGIN_RATE;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return AGENT_DATA_MARGIN_RATE;
+  }
+  const parsed = Number(String(raw).replace('%', '').trim());
+  if (!Number.isFinite(parsed) || parsed < 0) return AGENT_DATA_MARGIN_RATE;
+  return parsed > 1 ? parsed / 100 : parsed;
+}
+
 function buildVoucherSlip(network, amount, index, baseRef) {
   const netUpper = String(network || 'MTN').toUpperCase();
   const pinDigits = Array.from({ length: 16 }, () => Math.floor(Math.random() * 10)).join('');
@@ -91,12 +101,17 @@ export async function onRequestPost(context) {
       return jsonResponse({ success: false, error: 'Account is not registered as an Agent.' }, 403);
     }
 
+    const activeAgentRate = resolveAgentRate(env);
     let unitAmount = toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
     let resolvedPlanId = Number(productCode);
 
     if (orderType === 'data' && productCode) {
       try {
-        const agentEnv = { ...env, DATA_PROFIT_MARGIN_RATE: AGENT_DATA_MARGIN_RATE };
+        const agentEnv = {
+          ...env,
+          AGENT_DATA_MARGIN_RATE: activeAgentRate,
+          AGENT_PROFIT_MARGIN_RATE: activeAgentRate,
+        };
         const catalog = await getCatalogPackages(network, dataType, agentEnv);
         const matchedPkg = Array.isArray(catalog)
           ? catalog.find((p) => p.productCode === productCode || p.id === productCode || p.name === productCode)
@@ -104,10 +119,10 @@ export async function onRequestPost(context) {
         if (matchedPkg) {
           if (matchedPkg.name) planName = maskGateway(matchedPkg.name);
           if (Number(matchedPkg.planId) > 0) resolvedPlanId = Number(matchedPkg.planId);
-          if (Number(matchedPkg.retailPrice) > 0) {
+          if (Number(matchedPkg.basePrice) > 0) {
+            unitAmount = toMoneyNumber(Number(matchedPkg.basePrice) * (1 + activeAgentRate));
+          } else if (Number(matchedPkg.retailPrice) > 0) {
             unitAmount = toMoneyNumber(matchedPkg.retailPrice);
-          } else if (Number(matchedPkg.basePrice) > 0) {
-            unitAmount = toMoneyNumber(Number(matchedPkg.basePrice) * (1 + AGENT_DATA_MARGIN_RATE));
           }
         }
       } catch {}
@@ -126,7 +141,7 @@ export async function onRequestPost(context) {
       );
     }
 
-    const marginPercent = orderType === 'data' ? Math.round(AGENT_DATA_MARGIN_RATE * 100) : 0;
+    const marginPercent = orderType === 'data' ? Math.round(activeAgentRate * 100) : 0;
     const requestRef = `AGT-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
     let gatewayRef = requestRef;
     let fulfilled = false;
