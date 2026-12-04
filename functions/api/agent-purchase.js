@@ -1,7 +1,8 @@
 import { jsonResponse } from './auth/_helpers.js';
-import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL } from './utils/meledataCatalog.js';
+import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from './utils/meledataCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
+const DEFAULT_STANDARD_MARGIN_RATE = 0.5;
 
 function maskGateway(val) {
   return String(val || '')
@@ -23,14 +24,39 @@ function isAgentRecord(row) {
   return role === 'agent' || flag;
 }
 
-function resolveAgentRate(env) {
-  const raw = env?.AGENT_DATA_MARGIN_RATE ?? env?.AGENT_PROFIT_MARGIN_RATE;
+function parseRate(raw, fallback) {
   if (raw === undefined || raw === null || String(raw).trim() === '') {
-    return AGENT_DATA_MARGIN_RATE;
+    return fallback;
   }
   const parsed = Number(String(raw).replace('%', '').trim());
-  if (!Number.isFinite(parsed) || parsed < 0) return AGENT_DATA_MARGIN_RATE;
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
   return parsed > 1 ? parsed / 100 : parsed;
+}
+
+function resolveAgentRate(env) {
+  return parseRate(env?.AGENT_DATA_MARGIN_RATE ?? env?.AGENT_PROFIT_MARGIN_RATE, AGENT_DATA_MARGIN_RATE);
+}
+
+function resolveStandardRate(env) {
+  return parseRate(env?.DATA_PROFIT_MARGIN_RATE, DATA_PROFIT_MARGIN_RATE ?? DEFAULT_STANDARD_MARGIN_RATE);
+}
+
+function computeAgentUnitFromPackage(pkg, activeAgentRate, standardRate) {
+  const basePrice = toMoneyNumber(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
+  if (basePrice > 0) {
+    return toMoneyNumber(basePrice * (1 + activeAgentRate));
+  }
+  const pkgRetail = toMoneyNumber(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
+  if (pkgRetail > 0) {
+    const priorMarginPct = Number(pkg?.marginPercent);
+    const divisor =
+      Number.isFinite(priorMarginPct) && priorMarginPct > 0
+        ? 1 + priorMarginPct / 100
+        : 1 + standardRate;
+    const estimatedBase = pkgRetail / divisor;
+    return toMoneyNumber(estimatedBase * (1 + activeAgentRate));
+  }
+  return 0;
 }
 
 function buildVoucherSlip(network, amount, index, baseRef) {
@@ -102,27 +128,22 @@ export async function onRequestPost(context) {
     }
 
     const activeAgentRate = resolveAgentRate(env);
-    let unitAmount = toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
+    const standardRate = resolveStandardRate(env);
+    let unitAmount = orderType === 'data' ? 0 : toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
     let resolvedPlanId = Number(productCode);
 
     if (orderType === 'data' && productCode) {
       try {
-        const agentEnv = {
-          ...env,
-          AGENT_DATA_MARGIN_RATE: activeAgentRate,
-          AGENT_PROFIT_MARGIN_RATE: activeAgentRate,
-        };
-        const catalog = await getCatalogPackages(network, dataType, agentEnv);
+        const catalog = await getCatalogPackages(network, dataType, env);
         const matchedPkg = Array.isArray(catalog)
           ? catalog.find((p) => p.productCode === productCode || p.id === productCode || p.name === productCode)
           : null;
         if (matchedPkg) {
           if (matchedPkg.name) planName = maskGateway(matchedPkg.name);
           if (Number(matchedPkg.planId) > 0) resolvedPlanId = Number(matchedPkg.planId);
-          if (Number(matchedPkg.basePrice) > 0) {
-            unitAmount = toMoneyNumber(Number(matchedPkg.basePrice) * (1 + activeAgentRate));
-          } else if (Number(matchedPkg.retailPrice) > 0) {
-            unitAmount = toMoneyNumber(matchedPkg.retailPrice);
+          const computedAgentUnit = computeAgentUnitFromPackage(matchedPkg, activeAgentRate, standardRate);
+          if (computedAgentUnit > 0) {
+            unitAmount = computedAgentUnit;
           }
         }
       } catch {}
