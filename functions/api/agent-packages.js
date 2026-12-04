@@ -36,8 +36,8 @@ async function verifyAgentCaller(request, env, explicitUid = '') {
     return { ok: false, status: 500, error: 'Database binding DB is missing.' };
   }
   const userRow = await env.DB
-    .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-    .bind(uid, uid)
+    .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? OR LOWER(email) = LOWER(?) LIMIT 1')
+    .bind(uid, uid, uid)
     .first();
   if (!userRow) {
     return { ok: false, status: 404, error: 'User account not found.' };
