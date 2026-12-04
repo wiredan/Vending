@@ -1,6 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FiCreditCard, FiCopy, FiCheck } from 'react-icons/fi';
 
+function formatFullBalance(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return '0';
+    const hasDecimals = Math.abs(num % 1) > 0;
+    return num.toLocaleString(undefined, {
+        minimumFractionDigits: hasDecimals ? 2 : 0,
+        maximumFractionDigits: 2,
+    });
+}
+
 export default function VendingWalletCard({
     cardBg,
     innerCardBg,
@@ -43,8 +53,8 @@ export default function VendingWalletCard({
                     <span className={`text-[10px] font-bold uppercase tracking-wider ${textSub}`}>Vending Fiat Wallet</span>
                     <FiCreditCard className="text-amber-500" />
                 </div>
-                <div className="text-2xl font-black text-emerald-500 font-mono">
-                    ₦{displayBalance.toLocaleString()}
+                <div className="text-2xl font-black text-emerald-500 font-mono tabular-nums">
+                    ₦{formatFullBalance(displayBalance)}
                 </div>
             </div>
 
