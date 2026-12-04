@@ -1,7 +1,8 @@
 import { getCatalogPackages } from './utils/meledataCatalog.js';
 import { jsonResponse } from './auth/_helpers.js';
 
-const AGENT_DATA_MARGIN_RATE = 0.45;
+const DEFAULT_AGENT_DATA_MARGIN_RATE = 0.45;
+const DEFAULT_RETAIL_DATA_MARGIN_RATE = 0.50;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -35,6 +36,18 @@ function toMoney(val) {
   const num = Number(val);
   if (!Number.isFinite(num)) return 0;
   return Math.round(num);
+}
+
+function resolveMarginRate(rawValue, fallbackRate) {
+  if (rawValue === undefined || rawValue === null || String(rawValue).trim() === '') {
+    return fallbackRate;
+  }
+  const cleaned = String(rawValue).replace('%', '').trim();
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return fallbackRate;
+  }
+  return parsed > 1 ? parsed / 100 : parsed;
 }
 
 function isAgentRecord(row) {
@@ -126,7 +139,7 @@ async function loadFallbackCachedPackages(db, network, type) {
   return [];
 }
 
-function toAgentPackage(pkg) {
+function toAgentPackage(pkg, agentMarginRate, retailMarginRate) {
   if (!pkg || typeof pkg !== 'object') return pkg;
 
   const { marginPercent, ...cleanPkg } = pkg;
@@ -153,7 +166,7 @@ function toAgentPackage(pkg) {
   let agentPrice = 0;
 
   if (explicitBase > 0) {
-    agentPrice = toMoney(explicitBase * (1 + AGENT_DATA_MARGIN_RATE));
+    agentPrice = toMoney(explicitBase * (1 + agentMarginRate));
   } else {
     const rawRetail = toMoney(
       cleanPkg.retailPrice ?? cleanPkg.price ?? cleanPkg.amount ?? 0
@@ -163,9 +176,9 @@ function toAgentPackage(pkg) {
       const divisor =
         Number.isFinite(priorMarginPct) && priorMarginPct > 0
           ? 1 + priorMarginPct / 100
-          : 1.5;
+          : 1 + retailMarginRate;
       const estimatedBase = rawRetail / divisor;
-      agentPrice = toMoney(estimatedBase * (1 + AGENT_DATA_MARGIN_RATE));
+      agentPrice = toMoney(estimatedBase * (1 + agentMarginRate));
     }
   }
 
@@ -220,6 +233,15 @@ export async function onRequestGet(context) {
       );
     }
 
+    const agentMarginRate = resolveMarginRate(
+      env?.AGENT_DATA_MARGIN_RATE,
+      DEFAULT_AGENT_DATA_MARGIN_RATE
+    );
+    const retailMarginRate = resolveMarginRate(
+      env?.DATA_MARGIN_RATE,
+      DEFAULT_RETAIL_DATA_MARGIN_RATE
+    );
+
     let packages = [];
     try {
       const fetched = await getCatalogPackages(network, type, env);
@@ -234,7 +256,9 @@ export async function onRequestGet(context) {
       packages = await loadFallbackCachedPackages(env.DB, network, type);
     }
 
-    const agentPackages = Array.isArray(packages) ? packages.map(toAgentPackage) : [];
+    const agentPackages = Array.isArray(packages)
+      ? packages.map((pkg) => toAgentPackage(pkg, agentMarginRate, retailMarginRate))
+      : [];
 
     return withCors(
       createJsonResponse({
