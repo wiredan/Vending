@@ -1,8 +1,15 @@
 import { jsonResponse } from './auth/_helpers.js';
-import { getAgentCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from './utils/meledataCatalog.js';
+import {
+  getAgentCatalogPackages,
+  resolveMeleNetwork,
+  MELEDATA_BASE_URL,
+  AGENT_PROFIT_MARGIN_RATE as CATALOG_MARGIN_RATE,
+} from './utils/meledataCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
 const DEFAULT_STANDARD_MARGIN_RATE = 0.5;
+const DATA_PROFIT_MARGIN_RATE =
+  typeof CATALOG_MARGIN_RATE === 'number' ? CATALOG_MARGIN_RATE : DEFAULT_STANDARD_MARGIN_RATE;
 
 function maskGateway(val) {
   return String(val || '')
