@@ -73,20 +73,6 @@ export async function onRequestGet(context) {
 
   const callerId = String(request.headers.get('X-User-Id') || '').trim();
   const callerEmailHeader = String(request.headers.get('X-User-Email') || '').trim().toLowerCase();
-  const hasAuthHeader = Boolean(request.headers.get('Authorization'));
-
-  const debug = {
-    hasDbBinding: Boolean(env?.DB),
-    callerId: callerId || null,
-    callerEmailHeader: callerEmailHeader || null,
-    hasAuthHeader,
-    callerFound: null,
-    tablesInDb: [],
-    totalsRowRaw: null,
-    userDirectoryRowsCount: 0,
-    ordersRowsCount: 0,
-    queryErrors: [],
-  };
 
   try {
     if (!env?.DB) {
@@ -94,21 +80,9 @@ export async function onRequestGet(context) {
         {
           success: false,
           error: 'Database binding DB is missing.',
-          debug,
         },
         500
       );
-    }
-
-    try {
-      const tablesRes = await env.DB
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-        .all();
-      debug.tablesInDb = Array.isArray(tablesRes?.results)
-        ? tablesRes.results.map((t) => t.name)
-        : [];
-    } catch (e) {
-      debug.queryErrors.push(`tables: ${e?.message || String(e)}`);
     }
 
     if (callerId || callerEmailHeader) {
@@ -118,16 +92,6 @@ export async function onRequestGet(context) {
           .prepare('SELECT id, uuid, email, role, is_admin FROM users WHERE id = ? OR uuid = ? OR LOWER(email) = LOWER(?) LIMIT 1')
           .bind(lookupVal, lookupVal, lookupVal)
           .first();
-
-        debug.callerFound = caller
-          ? {
-              id: caller.id,
-              uuid: caller.uuid,
-              email: caller.email,
-              role: caller.role,
-              is_admin: caller.is_admin,
-            }
-          : null;
 
         const allowed =
           caller &&
@@ -140,13 +104,12 @@ export async function onRequestGet(context) {
             {
               success: false,
               error: 'Unauthorized team access.',
-              debug,
             },
             403
           );
         }
       } catch (e) {
-        debug.queryErrors.push(`callerLookup: ${e?.message || String(e)}`);
+        console.error('vending-team callerLookup error:', e);
       }
     }
 
@@ -155,9 +118,8 @@ export async function onRequestGet(context) {
       totalsRow = await env.DB
         .prepare('SELECT COUNT(*) AS total_users_count, COALESCE(SUM(CAST(COALESCE(balance, 0) AS REAL)), 0) AS total_all_users_balance FROM users')
         .first();
-      debug.totalsRowRaw = totalsRow;
     } catch (e) {
-      debug.queryErrors.push(`totalsRow: ${e?.message || String(e)}`);
+      console.error('vending-team totalsRow error:', e);
     }
 
     let userDirectory = [];
@@ -166,9 +128,8 @@ export async function onRequestGet(context) {
         .prepare('SELECT id, uuid, email, full_name, role, is_admin, balance, virtual_account_number, virtual_bank_name, virtual_account_name, created_at FROM users ORDER BY CAST(COALESCE(balance, 0) AS REAL) DESC, created_at DESC LIMIT 500')
         .all();
       userDirectory = Array.isArray(usersRes?.results) ? usersRes.results : [];
-      debug.userDirectoryRowsCount = userDirectory.length;
     } catch (e) {
-      debug.queryErrors.push(`usersRes: ${e?.message || String(e)}`);
+      console.error('vending-team usersRes error:', e);
     }
 
     const { totalLockedFunds, lockedFundsBreakdown } = await fetchLockedFundsFromD1(env.DB);
@@ -179,9 +140,8 @@ export async function onRequestGet(context) {
         .prepare('SELECT * FROM vending_orders ORDER BY created_at DESC LIMIT 200')
         .all();
       orders = Array.isArray(ordersRes?.results) ? ordersRes.results : [];
-      debug.ordersRowsCount = orders.length;
     } catch (e) {
-      debug.queryErrors.push(`ordersRes: ${e?.message || String(e)}`);
+      console.error('vending-team ordersRes error:', e);
     }
 
     let totalRevenue = 0;
@@ -250,14 +210,12 @@ export async function onRequestGet(context) {
       dailyBreakdown,
       agentPerformance,
       recentSales,
-      debug,
     });
   } catch (err) {
     return jsonResponse(
       {
         success: false,
         error: err?.message || 'Failed to load team sales.',
-        debug,
       },
       500
     );
