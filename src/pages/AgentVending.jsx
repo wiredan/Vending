@@ -18,7 +18,6 @@ import {
   FiPackage,
   FiSend,
   FiSearch,
-  FiPercent,
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import VendingWalletCard from '../components/vending/VendingWalletCard';
@@ -446,8 +445,6 @@ export default function AgentVending() {
     ? 'bg-[#fffdf9] border-[#c8ae8e] text-[#3b2818] focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20'
     : 'bg-white border-slate-300 text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20';
 
-  const agentMarginPct = Math.round(AGENT_DATA_PROFIT_MARGIN_RATE * 100);
-
   return (
     <div className={`max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 font-sans rounded-3xl border transition-colors duration-200 ${shellClass}`}>
       <header className="mb-6 pb-5 border-b border-current/10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -470,9 +467,6 @@ export default function AgentVending() {
               </h1>
               <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/30">
                 <FiShield size={11} /> Verified Agent Tier
-              </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 border border-amber-500/30">
-                <FiPercent size={11} /> {agentMarginPct}% Agent Margin
               </span>
             </div>
             <p className={`text-xs sm:text-sm mt-1 ${subClass}`}>
@@ -532,7 +526,7 @@ export default function AgentVending() {
               <FiCheckCircle size={14} /> Agent Pricing Advantage
             </div>
             <p className={subClass}>
-              Bundles on this desk apply the {agentMarginPct}% Agent margin rather than standard user rates, and settle directly from your D1 balance.
+              Bundles on this desk apply dedicated Agent rates rather than standard user rates, and settle directly from your D1 balance.
             </p>
           </div>
         </div>
