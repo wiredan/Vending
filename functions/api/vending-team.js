@@ -20,8 +20,8 @@ export async function onRequestGet(context) {
     const callerId = String(request.headers.get('X-User-Id') || '').trim();
     if (callerId) {
       const caller = await env.DB
-        .prepare('SELECT id, uuid, email, role, is_admin FROM users WHERE id = ? OR uuid = ? LIMIT 1')
-        .bind(callerId, callerId)
+        .prepare('SELECT id, uuid, email, role, is_admin FROM users WHERE id = ? OR uuid = ? OR LOWER(email) = LOWER(?) LIMIT 1')
+        .bind(callerId, callerId, callerId)
         .first();
       const allowed =
         caller &&
@@ -34,7 +34,7 @@ export async function onRequestGet(context) {
     }
 
     const usersRes = await env.DB
-      .prepare('SELECT id, uuid, email, full_name, role, is_admin, balance, created_at FROM users ORDER BY created_at DESC LIMIT 200')
+      .prepare('SELECT id, uuid, email, full_name, role, is_admin, balance, virtual_account_number, virtual_bank_name, virtual_account_name, created_at FROM users ORDER BY created_at DESC LIMIT 200')
       .all();
     const userDirectory = Array.isArray(usersRes?.results) ? usersRes.results : [];
 
