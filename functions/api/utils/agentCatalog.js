@@ -370,7 +370,7 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     return channelMatches;
   }
 
-  return String(dataType || 'all').trim().toLowerCase() !== 'all' ? networkPlans : [];
+  return networkPlans;
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
