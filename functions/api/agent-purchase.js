@@ -1,5 +1,5 @@
 import { jsonResponse } from './auth/_helpers.js';
-import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from './utils/meledataCatalog.js';
+import { getAgentCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from './utils/meledataCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
 const DEFAULT_STANDARD_MARGIN_RATE = 0.5;
@@ -134,7 +134,7 @@ export async function onRequestPost(context) {
 
     if (orderType === 'data' && productCode) {
       try {
-        const catalog = await getCatalogPackages(network, dataType, env);
+        const catalog = await getAgentCatalogPackages(network, dataType, env);
         const matchedPkg = Array.isArray(catalog)
           ? catalog.find((p) => p.productCode === productCode || p.id === productCode || p.name === productCode)
           : null;
