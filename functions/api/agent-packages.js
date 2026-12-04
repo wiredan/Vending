@@ -2,6 +2,7 @@ import { jsonResponse } from './auth/_helpers.js';
 import { getAgentCatalogPackages, resolveMeleNetwork } from './utils/meledataCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
+const ALL_NETWORK_KEYS = ['mtn', 'glo', 'airtel', '9mobile'];
 
 function toMoneyNumber(val) {
   const num = Number(val);
@@ -47,6 +48,33 @@ async function verifyAgentCaller(request, env, explicitUid = '') {
   return { ok: true, user: userRow };
 }
 
+function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, marginPercent) {
+  return (Array.isArray(rawPackages) ? rawPackages : []).map((pkg, idx) => {
+    const itemNet = pkg?.network ? resolveMeleNetwork(pkg.network) : netInfo;
+    const basePrice = toMoneyNumber(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
+    const agentRetailPrice =
+      basePrice > 0
+        ? toMoneyNumber(basePrice * (1 + activeAgentRate))
+        : toMoneyNumber(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
+
+    const rawCode = String(pkg?.productCode || pkg?.id || `agent-${itemNet.key}-${idx}`);
+    const uniqueId = `${itemNet.key}-${rawCode}-${idx}`;
+
+    return {
+      ...pkg,
+      id: uniqueId,
+      productCode: rawCode,
+      network: itemNet.key,
+      networkCode: itemNet.code,
+      dataType: String(pkg?.dataType || dataType || 'data'),
+      basePrice,
+      retailPrice: agentRetailPrice,
+      price: agentRetailPrice,
+      marginPercent,
+    };
+  });
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
 
@@ -58,7 +86,8 @@ export async function onRequestGet(context) {
       return jsonResponse({ success: false, error: authCheck.error }, authCheck.status);
     }
 
-    const netInfo = resolveMeleNetwork(url.searchParams.get('network') || 'mtn');
+    const rawNetwork = String(url.searchParams.get('network') || 'all').trim().toLowerCase();
+    const isAllNetworks = !rawNetwork || rawNetwork === 'all';
     const dataType = String(url.searchParams.get('type') || url.searchParams.get('dataType') || 'all')
       .trim()
       .toLowerCase();
@@ -70,29 +99,31 @@ export async function onRequestGet(context) {
       AGENT_PROFIT_MARGIN_RATE: activeAgentRate,
     };
 
-    const rawPackages = await getAgentCatalogPackages(netInfo.key, dataType, agentEnv);
     const marginPercent = Math.round(activeAgentRate * 100);
 
-    const packages = (Array.isArray(rawPackages) ? rawPackages : []).map((pkg, idx) => {
-      const basePrice = toMoneyNumber(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
-      const agentRetailPrice =
-        basePrice > 0
-          ? toMoneyNumber(basePrice * (1 + activeAgentRate))
-          : toMoneyNumber(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
+    if (isAllNetworks) {
+      const results = await Promise.all(
+        ALL_NETWORK_KEYS.map(async (netKey) => {
+          const netInfo = resolveMeleNetwork(netKey);
+          const rawPackages = await getAgentCatalogPackages(netInfo.key, dataType, agentEnv);
+          return formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, marginPercent);
+        })
+      );
 
-      return {
-        ...pkg,
-        id: String(pkg?.id || pkg?.productCode || `agent-${netInfo.key}-${idx}`),
-        productCode: String(pkg?.productCode || pkg?.id || `agent-${netInfo.key}-${idx}`),
-        network: netInfo.key,
-        networkCode: netInfo.code,
-        dataType: String(pkg?.dataType || dataType || 'data'),
-        basePrice,
-        retailPrice: agentRetailPrice,
-        price: agentRetailPrice,
+      const packages = results.flat();
+
+      return jsonResponse({
+        success: true,
+        network: 'all',
+        dataType,
         marginPercent,
-      };
-    });
+        packages,
+      });
+    }
+
+    const netInfo = resolveMeleNetwork(rawNetwork);
+    const rawPackages = await getAgentCatalogPackages(netInfo.key, dataType, agentEnv);
+    const packages = formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, marginPercent);
 
     return jsonResponse({
       success: true,
