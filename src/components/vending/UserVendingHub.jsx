@@ -254,7 +254,14 @@ export default function UserVendingHub() {
     const [voucherReceipt, setVoucherReceipt] = useState(null);
     const [voucherListReceipts, setVoucherListReceipts] = useState([]);
 
-    const isAdminUser = user?.email === 'mtlhumaid@gmail.com' || user?.role === 'admin' || Number(user?.is_admin) === 1;
+    const normalizedEmail = String(user?.email || '').trim().toLowerCase();
+    const normalizedRole = String(user?.role || '').trim().toLowerCase();
+    const isAdminUser =
+        normalizedEmail === 'mtlhumaid@gmail.com' ||
+        normalizedRole === 'admin' ||
+        normalizedRole === 'super_admin' ||
+        Number(user?.is_admin) === 1;
+    const canSeeTeamLink = isAdminUser || isAgentAccount(user);
 
     useEffect(() => {
         if (!authLoading && isAgentAccount(user)) {
@@ -701,14 +708,14 @@ export default function UserVendingHub() {
                     </div>
                 </div>
 
-                {isAdminUser && (
+                {canSeeTeamLink && (
                     <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                         <button
                             type="button"
                             onClick={() => navigate('/vending-team')}
                             className="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-xs transition-all cursor-pointer"
                         >
-                            Team
+                            Vending Team
                         </button>
                     </div>
                 )}
