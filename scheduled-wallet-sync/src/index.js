@@ -6,6 +6,7 @@ import {
 } from '../../functions/api/auth/_helpers.js';
 import { getCatalogPackages } from '../../functions/api/utils/meledataCatalog.js';
 import * as purchaseModule from '../../functions/api/vending/purchase.js';
+import { onRequestGet as handleVendingTeamGet } from '../../functions/api/vending-team.js';
 
 const VENDING_CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -1046,7 +1047,20 @@ async function handleVendingPurchaseRequest(request, env, ctx) {
     : withVendingCors(jsonResponse(res ?? { success: false, error: 'Invalid purchase response.' }));
 }
 
+async function handleVendingTeamRequest(request, env, ctx) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: VENDING_CORS_HEADERS });
+  if (request.method !== 'GET') {
+    return withVendingCors(jsonResponse({ success: false, error: 'Method not allowed' }, 405));
+  }
+
+  const res = await handleVendingTeamGet({ request, env, ctx });
+  return res instanceof Response
+    ? withVendingCors(res)
+    : withVendingCors(jsonResponse(res ?? { success: false, error: 'Invalid vending team response.' }));
+}
+
 const ROUTES = [
+  { paths: ['/api/vending-team'], handler: (req, env, ctx) => handleVendingTeamRequest(req, env, ctx), cors: true, fallbackError: 'Failed to load team sales.' },
   { paths: ['/api/packages'], handler: (req, env) => handlePackagesRequest(req, env), cors: true, fallbackError: 'Failed to load packages.', extra: { packages: [] } },
   { paths: ['/api/vending/purchase'], handler: (req, env, ctx) => handleVendingPurchaseRequest(req, env, ctx), cors: true, fallbackError: 'Failed to process vending purchase.' },
   { paths: ['/api/wallet/create-virtual-account', '/api/virtual-account'], handler: handleCreateVirtualAccount, fallbackError: 'Failed to generate virtual account.' },
