@@ -134,6 +134,7 @@ export async function onRequestPost(context) {
     const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
     let gatewayRef = requestRef;
     let fulfilled = false;
+    let gatewayDetail = '';
 
     const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
     if (meleApiKey) {
@@ -187,8 +188,20 @@ export async function onRequestPost(context) {
           if (refFromResp) {
             gatewayRef = String(refFromResp);
           }
+        } else {
+          const msg =
+            gwJson?.message ||
+            gwJson?.error ||
+            gwJson?.detail ||
+            gwJson?.status ||
+            `HTTP ${gwRes.status}`;
+          gatewayDetail = `[Gateway ${gwRes.status}] ${String(msg)}`;
         }
-      } catch {} finally {
+      } catch (gwErr) {
+        gatewayDetail = gwErr?.name === 'AbortError'
+          ? 'Gateway request timed out after 8000ms.'
+          : (gwErr?.message || 'Gateway network error.');
+      } finally {
         if (timer) clearTimeout(timer);
       }
     }
@@ -199,7 +212,12 @@ export async function onRequestPost(context) {
 
     if (!fulfilled) {
       return jsonResponse(
-        { success: false, error: 'Fulfillment gateway could not complete the request.' },
+        {
+          success: false,
+          error: gatewayDetail
+            ? `Fulfillment gateway could not complete the request: ${gatewayDetail}`
+            : 'Fulfillment gateway could not complete the request.',
+        },
         502
       );
     }
