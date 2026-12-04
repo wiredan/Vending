@@ -13,8 +13,9 @@ function toMoneyNumber(val) {
 function isAgentRecord(row) {
   if (!row || typeof row !== 'object') return false;
   const role = String(row.role || '').trim().toLowerCase();
-  const flag = Number(row.is_agent ?? row.isAgent ?? 0) === 1;
-  return role === 'agent' || flag;
+  const agentFlag = Number(row.is_agent ?? row.isAgent ?? 0) === 1;
+  const adminFlag = Number(row.is_admin ?? row.isAdmin ?? 0) === 1;
+  return role === 'agent' || role === 'admin' || role === 'super_admin' || agentFlag || adminFlag;
 }
 
 function resolveAgentRate(env) {
