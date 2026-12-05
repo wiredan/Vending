@@ -343,7 +343,7 @@ export default function UserVendingHub() {
                     method: 'POST',
                     headers: apiHeaders(true),
                     body: JSON.stringify({ user_id: uid, userId: uid, email: email || undefined })
-                }, FAST_REQUEST_TIMEOUT_MS);
+                }, CATALOG_REQUEST_TIMEOUT_MS);
                 const syncData = await res.json().catch(() => null);
                 if (syncData?.success) {
                     const updated = Number(syncData.current_balance ?? syncData.balance);
@@ -360,10 +360,10 @@ export default function UserVendingHub() {
                         vendingCache.set('balance', updated, rawUserId);
                     }
                 }
-                await fetchWalletAndAccount();
             } catch (err) {
                 console.error('Wallet sync error:', err);
             } finally {
+                await fetchWalletAndAccount();
                 syncInFlightRef.current = null;
             }
         })();
