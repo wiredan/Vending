@@ -80,17 +80,17 @@ function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, 
   return (Array.isArray(rawPackages) ? rawPackages : []).map((pkg, idx) => {
     const itemNet = pkg?.network ? resolveMeleNetwork(pkg.network) : netInfo;
     const basePrice = toMoneyNumber(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
+    const existingRetail = toMoneyNumber(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
     const agentRetailPrice =
       basePrice > 0
         ? toMoneyNumber(basePrice * (1 + activeAgentRate))
-        : toMoneyNumber(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
+        : existingRetail;
 
     const rawCode = String(pkg?.productCode || pkg?.id || `agent-${itemNet.key}-${idx}`);
-    const uniqueId = `${itemNet.key}-${rawCode}`;
 
     return {
       ...pkg,
-      id: uniqueId,
+      id: String(pkg?.id || `${itemNet.key}-${rawCode}`),
       productCode: rawCode,
       network: itemNet.key,
       networkCode: itemNet.code,
