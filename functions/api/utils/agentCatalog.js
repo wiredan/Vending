@@ -1,9 +1,10 @@
-const memoryAgentCatalogCache = new Map();
+const memoryCatalogCache = new Map();
 const CACHE_TTL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export const MELEDATA_BASE_URL = 'https://api.meledata.ng/api/v1/developer';
-export const AGENT_PROFIT_MARGIN_RATE = 0.45;
+export const AGENT_PROFIT_MARGIN_RATE = 0.45; // 45% default profit margin for Agents; 0% on airtime
+export const DATA_PROFIT_MARGIN_RATE = AGENT_PROFIT_MARGIN_RATE;
 
 const NETWORK_CONFIG = {
   mtn: { code: 'MTN', numericId: 1 },
@@ -20,7 +21,7 @@ export function toMoneyNumber(val) {
   return Number(num.toFixed(2));
 }
 
-export function resolveAgentMarginRate(marginOrEnv) {
+export function resolveProfitMarginRate(marginOrEnv) {
   const rawValue =
     marginOrEnv && typeof marginOrEnv === 'object'
       ? (marginOrEnv.AGENT_DATA_MARGIN_RATE ?? marginOrEnv.AGENT_PROFIT_MARGIN_RATE)
@@ -38,11 +39,11 @@ export function resolveAgentMarginRate(marginOrEnv) {
   return parsed > 1 ? parsed / 100 : parsed;
 }
 
-export function computeAgentPrice(basePrice, isData = true, marginOrEnv = AGENT_PROFIT_MARGIN_RATE) {
+export function computeRetailPrice(basePrice, isData = true, marginOrEnv = AGENT_PROFIT_MARGIN_RATE) {
   const cleanBase = toMoneyNumber(basePrice);
   if (cleanBase <= 0) return 0;
   if (!isData) return cleanBase;
-  const marginRate = resolveAgentMarginRate(marginOrEnv);
+  const marginRate = resolveProfitMarginRate(marginOrEnv);
   return toMoneyNumber(cleanBase * (1 + marginRate));
 }
 
@@ -123,30 +124,28 @@ function extractLiveBasePrice(raw) {
   return 0;
 }
 
-function attachAgentPricing(plan, marginRate) {
+function attachMarginPricing(plan, marginRate) {
   const basePrice = toMoneyNumber(plan.basePrice);
-  const retailPrice = computeAgentPrice(basePrice, true, marginRate);
+  const retailPrice = computeRetailPrice(basePrice, true, marginRate);
   return {
     ...plan,
     basePrice,
     retailPrice,
     price: retailPrice,
+    marginPercent: Math.round(marginRate * 100),
   };
 }
 
-function normalizeAgentPlan(raw, index, fallbackNetwork = 'mtn', marginRate = AGENT_PROFIT_MARGIN_RATE) {
+function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = AGENT_PROFIT_MARGIN_RATE) {
   const netInfo = inferNetworkFromPlan(raw, fallbackNetwork);
   const planId = Number(raw?.planId ?? raw?.plan_id ?? raw?.plan ?? raw?.id ?? 0);
-  const productCode =
-    planId > 0
-      ? String(planId)
-      : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
+  const productCode = planId > 0 ? String(planId) : String(raw?.productCode || raw?.code || `plan-${index}`).trim();
 
   const basePrice = extractLiveBasePrice(raw);
   const fullName = buildPlanDisplayName(raw, productCode);
   const dataType = classifyPlanChannel(raw?.dataType || raw?.type || raw?.plan_type, fullName);
 
-  return attachAgentPricing(
+  return attachMarginPricing(
     {
       id: productCode,
       planId: planId > 0 ? planId : Number(productCode) || 0,
@@ -205,7 +204,7 @@ async function fetchLiveMelePlans(apiKey, marginRate) {
     const list = extractPlanArray(payload);
     if (list.length > 0) {
       return list
-        .map((item, idx) => normalizeAgentPlan(item, idx, 'mtn', marginRate))
+        .map((item, idx) => normalizeMelePlan(item, idx, 'mtn', marginRate))
         .filter((item) => item.planId > 0 && item.basePrice > 0 && item.retailPrice > 0);
     }
   }
@@ -236,19 +235,14 @@ async function ensureCatalogCacheTable(db) {
   return schemaReadyPromise;
 }
 
-function agentCacheKey(networkKey, dataType = 'all') {
-  const dt = String(dataType || 'all').trim().toLowerCase() || 'all';
-  return `agent::${networkKey}::${dt}`;
+function serializeBaseSnapshots(plans) {
+  const baseSnapshots = plans.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly);
+  return JSON.stringify(baseSnapshots);
 }
 
-async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, allNetworkPlans = []) {
+async function persistLivePlansToD1(env, networkKey, dataType, allNetworkPlans, filteredPlans) {
   const db = env?.DB;
   if (!db) return;
-
-  const toSnapshots = (list) =>
-    JSON.stringify(
-      list.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly)
-    );
 
   try {
     const ready = await ensureCatalogCacheTable(db);
@@ -256,9 +250,22 @@ async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, all
 
     const now = Date.now();
     const statements = [];
-    const normalizedType = String(dataType || 'all').trim().toLowerCase() || 'all';
 
-    if (Array.isArray(channelPlans) && channelPlans.length > 0 && normalizedType !== 'all') {
+    if (Array.isArray(allNetworkPlans) && allNetworkPlans.length > 0) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+             VALUES (?, ?, 'all', ?, ?)
+             ON CONFLICT(cache_key) DO UPDATE SET
+               plans_json = excluded.plans_json,
+               fetched_at = excluded.fetched_at`
+          )
+          .bind(`${networkKey}::all`, networkKey, serializeBaseSnapshots(allNetworkPlans), now)
+      );
+    }
+
+    if (dataType && dataType !== 'all' && Array.isArray(filteredPlans) && filteredPlans.length > 0) {
       statements.push(
         db
           .prepare(
@@ -268,29 +275,7 @@ async function persistLivePlansToD1(env, networkKey, dataType, channelPlans, all
                plans_json = excluded.plans_json,
                fetched_at = excluded.fetched_at`
           )
-          .bind(
-            agentCacheKey(networkKey, normalizedType),
-            networkKey,
-            `agent_${normalizedType}`,
-            toSnapshots(channelPlans),
-            now
-          )
-      );
-    }
-
-    const fullNetSource =
-      Array.isArray(allNetworkPlans) && allNetworkPlans.length > 0 ? allNetworkPlans : channelPlans;
-    if (Array.isArray(fullNetSource) && fullNetSource.length > 0) {
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
-             VALUES (?, ?, 'agent_all', ?, ?)
-             ON CONFLICT(cache_key) DO UPDATE SET
-               plans_json = excluded.plans_json,
-               fetched_at = excluded.fetched_at`
-          )
-          .bind(agentCacheKey(networkKey, 'all'), networkKey, toSnapshots(fullNetSource), now)
+          .bind(`${networkKey}::${dataType}`, networkKey, dataType, serializeBaseSnapshots(filteredPlans), now)
       );
     }
 
@@ -308,25 +293,17 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
     const ready = await ensureCatalogCacheTable(db);
     if (!ready) return [];
 
-    const normalizedType = String(dataType || 'all').trim().toLowerCase() || 'all';
-    const scopedKey = agentCacheKey(networkKey, normalizedType);
-    const allKey = agentCacheKey(networkKey, 'all');
-    const standardScopedKey = `${networkKey}::${normalizedType}`;
-    const standardAllKey = `${networkKey}::all`;
+    const scopedKey = `${networkKey}::${dataType}`;
+    const allKey = `${networkKey}::all`;
     const row = await db
       .prepare(
         `SELECT plans_json
          FROM meledata_catalog_cache
-         WHERE cache_key IN (?, ?, ?, ?)
-         ORDER BY CASE cache_key
-           WHEN ? THEN 0
-           WHEN ? THEN 1
-           WHEN ? THEN 2
-           ELSE 3
-         END, fetched_at DESC
+         WHERE cache_key IN (?, ?)
+         ORDER BY CASE WHEN cache_key = ? THEN 0 ELSE 1 END, fetched_at DESC
          LIMIT 1`
       )
-      .bind(scopedKey, allKey, standardScopedKey, standardAllKey, scopedKey, allKey, standardScopedKey)
+      .bind(scopedKey, allKey, scopedKey)
       .first();
 
     if (!row?.plans_json) return [];
@@ -334,7 +311,7 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
     if (!Array.isArray(parsed) || parsed.length === 0) return [];
 
     return parsed
-      .map((item, idx) => normalizeAgentPlan(item, idx, networkKey, marginRate))
+      .map((item, idx) => normalizeMelePlan(item, idx, networkKey, marginRate))
       .filter((item) => item.planId > 0 && item.basePrice > 0 && item.retailPrice > 0);
   } catch {
     return [];
@@ -363,18 +340,18 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .filter((item) => item.network === networkKey && !isHidden110MbOneDayPlan(item))
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
-  const channelMatches = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
+  const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
   const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
-  return channelMatches.length > 0 ? channelMatches : isBroadQuery ? networkPlans : [];
+  return channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
   const netInfo = resolveMeleNetwork(networkParam);
-  const dataType = String(typeParam || 'all').trim().toLowerCase() || 'all';
-  const marginRate = resolveAgentMarginRate(env);
+  const dataType = String(typeParam || 'all').trim().toLowerCase();
+  const marginRate = resolveProfitMarginRate(env);
   const cacheKey = `agent::${netInfo.key}::${dataType}::${marginRate}`;
 
-  const memHit = memoryAgentCatalogCache.get(cacheKey);
+  const memHit = memoryCatalogCache.get(cacheKey);
   if (memHit && Date.now() - memHit.ts < CACHE_TTL_MS) {
     return memHit.items;
   }
@@ -386,16 +363,18 @@ export async function getAgentCatalogPackages(networkParam, typeParam, env) {
   if (livePlans.length > 0) {
     const allNetworkPlans = filterAndSortForNetwork(livePlans, netInfo.key, 'all');
     finalItems = filterAndSortForNetwork(livePlans, netInfo.key, dataType);
-    if (finalItems.length > 0 || allNetworkPlans.length > 0) {
-      await persistLivePlansToD1(env, netInfo.key, dataType, finalItems, allNetworkPlans);
+    if (allNetworkPlans.length > 0 || finalItems.length > 0) {
+      await persistLivePlansToD1(env, netInfo.key, dataType, allNetworkPlans, finalItems);
     }
-  } else {
+  }
+
+  if (finalItems.length === 0) {
     const persistedPlans = await readPersistedPlansFromD1(env, netInfo.key, dataType, marginRate);
     finalItems = filterAndSortForNetwork(persistedPlans, netInfo.key, dataType);
   }
 
   if (finalItems.length > 0) {
-    memoryAgentCatalogCache.set(cacheKey, { items: finalItems, ts: Date.now() });
+    memoryCatalogCache.set(cacheKey, { items: finalItems, ts: Date.now() });
   }
 
   return finalItems;
