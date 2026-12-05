@@ -59,7 +59,7 @@ function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, 
         : toMoneyNumber(pkg?.retailPrice ?? pkg?.price ?? pkg?.amount ?? 0);
 
     const rawCode = String(pkg?.productCode || pkg?.id || `agent-${itemNet.key}-${idx}`);
-    const uniqueId = `${itemNet.key}-${rawCode}-${idx}`;
+    const uniqueId = `${itemNet.key}-${rawCode}`;
 
     return {
       ...pkg,
