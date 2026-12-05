@@ -107,6 +107,14 @@ function extractVirtualAccount(u) {
   return null;
 }
 
+function buildBundleKey(item, idx = 0) {
+  const net = String(item?.network || item?.networkSlug || 'net').trim().toLowerCase();
+  const dt = String(item?.dataType || item?.data_type || 'data').trim().toLowerCase();
+  const code = String(item?.productCode || item?.product_code || item?.id || idx).trim();
+  const name = String(item?.name || '').trim();
+  return `${net}::${dt}::${code}::${name}`;
+}
+
 function formatPricedPackages(rawList, fallbackNetwork = 'mtn', fallbackDataType = 'data') {
   return (Array.isArray(rawList) ? rawList : []).map((item, idx) => {
     const net = String(item?.network || item?.networkSlug || fallbackNetwork)
@@ -118,12 +126,16 @@ function formatPricedPackages(rawList, fallbackNetwork = 'mtn', fallbackDataType
     const code = String(
       item?.productCode || item?.product_code || item?.id || `${net}-${idx}`
     ).trim();
-    return {
+    const formatted = {
       ...item,
       network: net,
       dataType: dt,
       productCode: code,
       agentRetailPrice: computeAgentDataPrice(item),
+    };
+    return {
+      ...formatted,
+      _bundleKey: buildBundleKey(formatted, idx),
     };
   });
 }
@@ -131,10 +143,11 @@ function formatPricedPackages(rawList, fallbackNetwork = 'mtn', fallbackDataType
 function mergeBundlesSorted(lists) {
   const deduped = new Map();
   for (const group of lists) {
-    for (const item of Array.isArray(group) ? group : []) {
-      const key = `${item.network || 'net'}::${item.dataType || 'data'}::${item.productCode}::${item.name}`;
+    for (let i = 0; i < (Array.isArray(group) ? group.length : 0); i += 1) {
+      const item = group[i];
+      const key = item?._bundleKey || buildBundleKey(item, i);
       if (!deduped.has(key)) {
-        deduped.set(key, item);
+        deduped.set(key, { ...item, _bundleKey: key });
       }
     }
   }
@@ -358,8 +371,8 @@ export default function AgentVending() {
 
   const activePackage = useMemo(
     () =>
-      packages.find((p) => p.productCode === selectedProductCode) ||
-      allNetworkBundles.find((p) => p.productCode === selectedProductCode) ||
+      packages.find((p) => (p._bundleKey || p.productCode) === selectedProductCode) ||
+      allNetworkBundles.find((p) => (p._bundleKey || p.productCode) === selectedProductCode) ||
       null,
     [packages, allNetworkBundles, selectedProductCode]
   );
@@ -385,7 +398,7 @@ export default function AgentVending() {
         setSelectedDataType(pkg.dataType);
       }
     }
-    setSelectedProductCode(pkg.productCode);
+    setSelectedProductCode(pkg._bundleKey || pkg.productCode);
   }, [selectedNetwork]);
 
   const handleAgentPurchase = async (e) => {
@@ -413,7 +426,7 @@ export default function AgentVending() {
         body: JSON.stringify({
           type: 'data',
           network: activePackage.network || selectedNetwork,
-          dataType: activePackage.dataType || selectedDataType,
+          dataType: activePackage.dataType || (selectedDataType === 'all' ? 'data' : selectedDataType),
           productCode: activePackage.productCode,
           planName: activePackage.name,
           amount: activePackage.agentRetailPrice,
@@ -620,7 +633,7 @@ export default function AgentVending() {
                       : '-- No plans available for this route --'}
                   </option>
                   {packages.map((pkg, idx) => (
-                    <option key={`${pkg.productCode}-${idx}`} value={pkg.productCode}>
+                    <option key={pkg._bundleKey || `${pkg.productCode}-${idx}`} value={pkg._bundleKey || pkg.productCode}>
                       {pkg.name} — {formatNaira(pkg.agentRetailPrice || 0)}
                     </option>
                   ))}
@@ -739,10 +752,11 @@ export default function AgentVending() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
                 {visibleCatalogBundles.map((pkg, idx) => {
-                  const isChosen = selectedProductCode === pkg.productCode;
+                  const key = pkg._bundleKey || buildBundleKey(pkg, idx);
+                  const isChosen = selectedProductCode === key;
                   return (
                     <button
-                      key={`${pkg.network || 'net'}-${pkg.productCode}-${idx}`}
+                      key={key}
                       type="button"
                       onClick={() => handleSelectBundleCard(pkg)}
                       className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
