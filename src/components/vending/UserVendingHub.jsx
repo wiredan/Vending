@@ -55,7 +55,7 @@ const NETWORKS = [
 const FAST_REQUEST_TIMEOUT_MS = 3500;
 const CATALOG_REQUEST_TIMEOUT_MS = 10_000;
 const CATALOG_CACHE_TTL_MS = 60_000;
-const LIVE_WALLET_SYNC_INTERVAL_MS = 6_000;
+const WALLET_SYNC_COOLDOWN_MS = 15_000;
 
 const hideVendor = (m) =>
     String(m || '').replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway').replace(/\s+/g, ' ').trim();
@@ -227,6 +227,7 @@ export default function UserVendingHub() {
     const names = useMemo(() => splitName(user), [user]);
     const routeCatalogCacheRef = useRef(new Map());
     const syncInFlightRef = useRef(null);
+    const lastSyncAtRef = useRef(0);
 
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -331,10 +332,17 @@ export default function UserVendingHub() {
         }
     }, [user, apiHeaders, rawUserId]);
 
-    const runLiveWalletSync = useCallback(async () => {
+    const runLiveWalletSync = useCallback(async (force = false) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
         if (syncInFlightRef.current) return syncInFlightRef.current;
+
+        const now = Date.now();
+        if (!force && now - lastSyncAtRef.current < WALLET_SYNC_COOLDOWN_MS) {
+            await fetchWalletAndAccount();
+            return;
+        }
+        lastSyncAtRef.current = now;
 
         const email = resolveUserEmail(user);
         const task = (async () => {
@@ -444,27 +452,21 @@ export default function UserVendingHub() {
         if (!uid) return;
 
         let active = true;
-        const triggerSync = () => {
+        const triggerSync = (force = false) => {
             if (!active) return;
-            runLiveWalletSync();
+            runLiveWalletSync(force);
         };
 
-        triggerSync();
-
-        const intervalId = window.setInterval(() => {
-            if (document.visibilityState === 'visible') {
-                triggerSync();
-            }
-        }, LIVE_WALLET_SYNC_INTERVAL_MS);
+        triggerSync(false);
 
         const onVisibilityChange = () => {
             if (document.visibilityState === 'visible') {
-                triggerSync();
+                triggerSync(true);
             }
         };
 
         const onWindowFocus = () => {
-            triggerSync();
+            triggerSync(true);
         };
 
         document.addEventListener('visibilitychange', onVisibilityChange);
@@ -472,7 +474,6 @@ export default function UserVendingHub() {
 
         return () => {
             active = false;
-            window.clearInterval(intervalId);
             document.removeEventListener('visibilitychange', onVisibilityChange);
             window.removeEventListener('focus', onWindowFocus);
         };
