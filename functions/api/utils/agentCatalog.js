@@ -210,12 +210,9 @@ async function fetchLiveMelePlans(apiKey, marginRate, networkCode = '', fallback
     const payload = await fetchJsonWithTimeout(url, authHeaders, REQUEST_TIMEOUT_MS);
     const list = extractPlanArray(payload);
     if (list.length > 0) {
-      const normalized = list
+      return list
         .map((item, idx) => normalizeMelePlan(item, idx, fallbackNetwork, marginRate))
         .filter((item) => item.planId > 0 && item.basePrice > 0 && item.retailPrice > 0);
-      if (normalized.length > 0) {
-        return normalized;
-      }
     }
   }
 
@@ -340,7 +337,8 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  return channelFiltered.length > 0 ? channelFiltered : networkPlans;
+  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
+  return channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
