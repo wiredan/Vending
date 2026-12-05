@@ -287,11 +287,12 @@ export default function AgentVending() {
           priced = await queryAgentCatalog(selectedNetwork, 'all');
         }
         if (priced.length === 0) {
-          const sharedCached = vendingCache.get(
-            `pkgs_${selectedNetwork}_${selectedDataType}`,
-            null,
-            'shared_catalog'
-          );
+          const sharedCached =
+            vendingCache.get(
+              `pkgs_${selectedNetwork}_${selectedDataType}`,
+              null,
+              'shared_catalog'
+            ) || vendingCache.get(`pkgs_${selectedNetwork}_all`, null, 'shared_catalog');
           if (Array.isArray(sharedCached) && sharedCached.length > 0) {
             priced = formatPricedPackages(sharedCached, selectedNetwork, selectedDataType);
           }
