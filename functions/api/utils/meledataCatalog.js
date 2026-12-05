@@ -1,6 +1,6 @@
 const memoryCatalogCache = new Map();
 const CACHE_TTL_MS = 60_000;
-const REQUEST_TIMEOUT_MS = 4_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export const MELEDATA_BASE_URL = 'https://api.meledata.ng/api/v1/developer';
 export const DATA_PROFIT_MARGIN_RATE = 0.5; // 50% default profit margin on all data plans; 0% on airtime
@@ -234,40 +234,53 @@ async function ensureCatalogCacheTable(db) {
   return schemaReadyPromise;
 }
 
-async function persistLivePlansToD1(env, networkKey, dataType, plans) {
+function serializeBaseSnapshots(plans) {
+  const baseSnapshots = plans.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly);
+  return JSON.stringify(baseSnapshots);
+}
+
+async function persistLivePlansToD1(env, networkKey, dataType, allNetworkPlans, filteredPlans) {
   const db = env?.DB;
-  if (!db || !Array.isArray(plans) || plans.length === 0) return;
+  if (!db) return;
 
   try {
     const ready = await ensureCatalogCacheTable(db);
     if (!ready) return;
 
-    const baseSnapshots = plans.map(({ retailPrice, price, marginPercent, ...baseOnly }) => baseOnly);
-    const serialized = JSON.stringify(baseSnapshots);
     const now = Date.now();
-    const scopedKey = `${networkKey}::${dataType}`;
-    const allKey = `${networkKey}::all`;
+    const statements = [];
 
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
-           VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(cache_key) DO UPDATE SET
-             plans_json = excluded.plans_json,
-             fetched_at = excluded.fetched_at`
-        )
-        .bind(scopedKey, networkKey, dataType, serialized, now),
-      db
-        .prepare(
-          `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
-           VALUES (?, ?, 'all', ?, ?)
-           ON CONFLICT(cache_key) DO UPDATE SET
-             plans_json = excluded.plans_json,
-             fetched_at = excluded.fetched_at`
-        )
-        .bind(allKey, networkKey, serialized, now),
-    ]);
+    if (Array.isArray(allNetworkPlans) && allNetworkPlans.length > 0) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+             VALUES (?, ?, 'all', ?, ?)
+             ON CONFLICT(cache_key) DO UPDATE SET
+               plans_json = excluded.plans_json,
+               fetched_at = excluded.fetched_at`
+          )
+          .bind(`${networkKey}::all`, networkKey, serializeBaseSnapshots(allNetworkPlans), now)
+      );
+    }
+
+    if (dataType && dataType !== 'all' && Array.isArray(filteredPlans) && filteredPlans.length > 0) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT INTO meledata_catalog_cache (cache_key, network, data_type, plans_json, fetched_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(cache_key) DO UPDATE SET
+               plans_json = excluded.plans_json,
+               fetched_at = excluded.fetched_at`
+          )
+          .bind(`${networkKey}::${dataType}`, networkKey, dataType, serializeBaseSnapshots(filteredPlans), now)
+      );
+    }
+
+    if (statements.length > 0) {
+      await db.batch(statements);
+    }
   } catch {}
 }
 
@@ -307,9 +320,7 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
 function matchesRequestedChannel(item, requestedType) {
   const type = String(requestedType || 'all').trim().toLowerCase();
   if (!type || type === 'all' || type === 'data') return true;
-  if (item.dataType === type) return true;
-  if (type === 'share' && (item.dataType === 'sme' || item.dataType === 'gifting')) return true;
-  return false;
+  return item.dataType === type;
 }
 
 function isHidden110MbOneDayPlan(item) {
@@ -349,9 +360,10 @@ export async function getCatalogPackages(networkParam, typeParam, env) {
 
   let finalItems = [];
   if (livePlans.length > 0) {
+    const allNetworkPlans = filterAndSortForNetwork(livePlans, netInfo.key, 'all');
     finalItems = filterAndSortForNetwork(livePlans, netInfo.key, dataType);
-    if (finalItems.length > 0) {
-      await persistLivePlansToD1(env, netInfo.key, dataType, finalItems);
+    if (allNetworkPlans.length > 0 || finalItems.length > 0) {
+      await persistLivePlansToD1(env, netInfo.key, dataType, allNetworkPlans, finalItems);
     }
   } else {
     // Live MeleData API timed out or returned empty: read last live-persisted plans from D1
