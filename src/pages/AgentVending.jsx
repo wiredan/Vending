@@ -356,10 +356,7 @@ export default function AgentVending() {
       );
 
       if (active) {
-        setAllNetworkBundles((prev) => {
-          const merged = mergeBundlesSorted([prev, ...results]);
-          return merged;
-        });
+        setAllNetworkBundles((prev) => mergeBundlesSorted([prev, ...results]));
         setLoadingAllNetworks(false);
       }
     })();
@@ -387,19 +384,22 @@ export default function AgentVending() {
     });
   }, [catalogViewMode, allNetworkBundles, packages, bundleSearch]);
 
-  const handleSelectBundleCard = useCallback((pkg) => {
-    if (!pkg) return;
-    if (pkg.network && AGENT_NETWORKS.some((n) => n.id === pkg.network)) {
-      setSelectedNetwork(pkg.network);
-    }
-    if (pkg.dataType) {
-      const netObj = AGENT_NETWORKS.find((n) => n.id === (pkg.network || selectedNetwork));
-      if (netObj?.types?.includes(pkg.dataType)) {
-        setSelectedDataType(pkg.dataType);
+  const handleSelectBundleCard = useCallback(
+    (pkg) => {
+      if (!pkg) return;
+      if (pkg.network && AGENT_NETWORKS.some((n) => n.id === pkg.network)) {
+        setSelectedNetwork(pkg.network);
       }
-    }
-    setSelectedProductCode(pkg._bundleKey || pkg.productCode);
-  }, [selectedNetwork]);
+      if (pkg.dataType) {
+        const netObj = AGENT_NETWORKS.find((n) => n.id === (pkg.network || selectedNetwork));
+        if (netObj?.types?.includes(pkg.dataType)) {
+          setSelectedDataType(pkg.dataType);
+        }
+      }
+      setSelectedProductCode(pkg._bundleKey || pkg.productCode);
+    },
+    [selectedNetwork]
+  );
 
   const handleAgentPurchase = async (e) => {
     e.preventDefault();
