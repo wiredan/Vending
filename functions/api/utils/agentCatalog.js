@@ -210,9 +210,12 @@ async function fetchLiveMelePlans(apiKey, marginRate, networkCode = '', fallback
     const payload = await fetchJsonWithTimeout(url, authHeaders, REQUEST_TIMEOUT_MS);
     const list = extractPlanArray(payload);
     if (list.length > 0) {
-      return list
+      const normalized = list
         .map((item, idx) => normalizeMelePlan(item, idx, fallbackNetwork, marginRate))
         .filter((item) => item.planId > 0 && item.basePrice > 0 && item.retailPrice > 0);
+      if (normalized.length > 0) {
+        return normalized;
+      }
     }
   }
 
