@@ -27,11 +27,13 @@ import { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme } from '../component
 
 export const AGENT_DATA_PROFIT_MARGIN_RATE = 0.45;
 
+const ALL_DATA_TYPES = ['all', 'data', 'gifting', 'share', 'sme', 'cg'];
+
 const AGENT_NETWORKS = [
-  { id: 'mtn', name: 'MTN', types: ['gifting', 'share', 'sme'] },
-  { id: 'glo', name: 'GLO', types: ['cg', 'data'] },
-  { id: 'airtel', name: 'Airtel', types: ['gifting', 'cg'] },
-  { id: '9mobile', name: '9mobile', types: ['cg', 'data'] },
+  { id: 'mtn', name: 'MTN', types: ALL_DATA_TYPES },
+  { id: 'glo', name: 'GLO', types: ALL_DATA_TYPES },
+  { id: 'airtel', name: 'Airtel', types: ALL_DATA_TYPES },
+  { id: '9mobile', name: '9mobile', types: ALL_DATA_TYPES },
 ];
 
 function toMoney(val) {
@@ -149,7 +151,7 @@ export default function AgentVending() {
 
   const [theme, setTheme] = useState(() => normalizeTheme(readSavedTheme()));
   const [selectedNetwork, setSelectedNetwork] = useState('mtn');
-  const [selectedDataType, setSelectedDataType] = useState('gifting');
+  const [selectedDataType, setSelectedDataType] = useState('all');
   const [packages, setPackages] = useState([]);
   const [allNetworkBundles, setAllNetworkBundles] = useState([]);
   const [catalogViewMode, setCatalogViewMode] = useState('all'); // 'all' | 'selected'
@@ -318,7 +320,9 @@ export default function AgentVending() {
             let list = await queryAgentCatalog(net.id, 'all');
             if (list.length === 0) {
               const channelLists = await Promise.all(
-                net.types.map((ch) => queryAgentCatalog(net.id, ch))
+                net.types
+                  .filter((ch) => ch !== 'all')
+                  .map((ch) => queryAgentCatalog(net.id, ch))
               );
               list = mergeBundlesSorted(channelLists);
             }
@@ -580,7 +584,7 @@ export default function AgentVending() {
                 <FiLayers size={13} /> Channel:
               </span>
               {(
-                AGENT_NETWORKS.find((n) => n.id === selectedNetwork)?.types || ['gifting']
+                AGENT_NETWORKS.find((n) => n.id === selectedNetwork)?.types || ALL_DATA_TYPES
               ).map((ch) => (
                 <button
                   key={ch}
