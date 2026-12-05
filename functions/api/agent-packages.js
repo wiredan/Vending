@@ -90,7 +90,7 @@ function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, 
 
     return {
       ...pkg,
-      id: String(pkg?.id || `${itemNet.key}-${rawCode}`),
+      id: `${itemNet.key}-${rawCode}`,
       productCode: rawCode,
       network: itemNet.key,
       networkCode: itemNet.code,
