@@ -130,16 +130,81 @@ export async function onRequestPost(context) {
       );
     }
 
+    // 1. Atomically debit/hold buyer balance BEFORE calling upstream gateway
+    const debitRes = await env.DB
+      .prepare(
+        `UPDATE users
+         SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) - ?, 2),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND CAST(COALESCE(balance, 0) AS REAL) >= ?`
+      )
+      .bind(totalCharge, userRow.id, totalCharge)
+      .run();
+
+    const debitChanges = Number(debitRes?.meta?.changes ?? 0);
+    if (debitChanges === 0) {
+      const latestUser = await env.DB
+        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+        .bind(userRow.id)
+        .first();
+      const latestBal = toMoneyNumber(latestUser?.balance);
+      return jsonResponse(
+        { success: false, error: `Insufficient wallet balance (₦${latestBal.toLocaleString()} available).` },
+        400
+      );
+    }
+
+    const debitedUser = await env.DB
+      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+      .bind(userRow.id)
+      .first();
+    const postDebitBalance = debitedUser
+      ? toMoneyNumber(debitedUser.balance)
+      : toMoneyNumber(currentBalance - totalCharge);
+
     const marginPercent = orderType === 'data' ? Math.round(marginRate * 100) : 0; // Airtime & E-PIN vouchers stay at 0% margin
     const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+    const orderId = crypto.randomUUID();
+    const ledgerUserId = userRow.uuid || userRow.id;
     let gatewayRef = requestRef;
     let fulfilled = false;
-    let gatewayDetail = '';
+    let explicitFailure = false;
+    let uncertainOutcome = false;
+
+    // 2. Insert a pending order BEFORE sending the gateway request so every attempt is tracked
+    await env.DB
+      .prepare(
+        `INSERT INTO vending_orders (
+          id, user_id, user_uuid, user_name, type, network, network_slug, data_type,
+          product_code, product_name, recipient_phone, amount, retail_price, margin_percent,
+          is_voucher, quantity, status, gateway_ref, vouchers_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, NULL)`
+      )
+      .bind(
+        orderId,
+        ledgerUserId,
+        ledgerUserId,
+        userRow.full_name || userRow.email,
+        orderType,
+        network,
+        networkSlug,
+        dataType,
+        productCode,
+        planName,
+        phone,
+        totalCharge,
+        unitAmount,
+        marginPercent,
+        isVoucher ? 1 : 0,
+        quantity,
+        gatewayRef
+      )
+      .run();
 
     const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
     if (meleApiKey) {
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
       try {
         const endpoint =
           orderType === 'data'
@@ -171,151 +236,151 @@ export async function onRequestPost(context) {
           ...(controller ? { signal: controller.signal } : {}),
         });
         const gwJson = await gwRes.json().catch(() => null);
-        const isExplicitFailure =
-          !gwRes.ok ||
-          !gwJson ||
-          gwJson.error ||
-          gwJson.status === false ||
-          /fail|error|invalid|insufficient/i.test(String(gwJson.status || ''));
 
-        if (!isExplicitFailure) {
-          fulfilled = true;
-          const refFromResp =
-            gwJson?.data?.reference ||
-            gwJson?.reference ||
-            gwJson?.id ||
-            gwJson?.data?.id;
-          if (refFromResp) {
-            gatewayRef = String(refFromResp);
-          }
+        if (!gwJson) {
+          uncertainOutcome = true;
         } else {
-          const msg =
-            gwJson?.message ||
-            gwJson?.error ||
-            gwJson?.detail ||
-            gwJson?.status ||
-            `HTTP ${gwRes.status}`;
-          gatewayDetail = `[Gateway ${gwRes.status}] ${String(msg)}`;
+          const statusStr = String(gwJson.status || '');
+          const isExplicitReject =
+            gwJson.error ||
+            gwJson.status === false ||
+            /fail|error|invalid|insufficient|declin/i.test(statusStr) ||
+            (!gwRes.ok && gwRes.status >= 400 && gwRes.status < 500);
+
+          if (isExplicitReject) {
+            explicitFailure = true;
+          } else if (gwRes.ok) {
+            fulfilled = true;
+            const refFromResp =
+              gwJson?.data?.reference ||
+              gwJson?.reference ||
+              gwJson?.id ||
+              gwJson?.data?.id;
+            if (refFromResp) {
+              gatewayRef = String(refFromResp);
+            }
+          } else {
+            uncertainOutcome = true;
+          }
         }
-      } catch (gwErr) {
-        gatewayDetail = gwErr?.name === 'AbortError'
-          ? 'Gateway request timed out after 8000ms.'
-          : (gwErr?.message || 'Gateway network error.');
+      } catch {
+        // Request may have timed out after reaching the gateway; keep hold & pending order
+        uncertainOutcome = true;
       } finally {
         if (timer) clearTimeout(timer);
       }
     }
 
-    if (!fulfilled && !meleApiKey) {
+    if (!fulfilled && !explicitFailure && !uncertainOutcome && !meleApiKey) {
       fulfilled = true;
     }
 
-    if (!fulfilled) {
+    if (fulfilled) {
+      const ledgerId = crypto.randomUUID();
+      const vouchers = isVoucher
+        ? Array.from({ length: quantity }, (_, idx) => buildVoucherSlip(network, unitAmount, idx, gatewayRef))
+        : [];
+
+      await env.DB.batch([
+        env.DB
+          .prepare(
+            `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
+             VALUES (?, ?, 'debit', ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            ledgerId,
+            ledgerUserId,
+            totalCharge,
+            currentBalance,
+            postDebitBalance,
+            orderId,
+            `${orderType.toUpperCase()} - ${planName}`
+          ),
+        env.DB
+          .prepare(
+            `UPDATE vending_orders
+             SET status = 'completed',
+                 gateway_ref = ?,
+                 vouchers_json = ?
+             WHERE id = ?`
+          )
+          .bind(
+            gatewayRef,
+            vouchers.length > 0 ? JSON.stringify(vouchers) : null,
+            orderId
+          ),
+      ]);
+
+      return jsonResponse({
+        success: true,
+        message: isVoucher
+          ? `Successfully generated ${quantity} Airtime E-PIN Voucher Slip(s) via Gateway.`
+          : `${planName} delivered successfully via Gateway.`,
+        newBalance: postDebitBalance,
+        balance: postDebitBalance,
+        current_balance: postDebitBalance,
+        amountDebited: totalCharge,
+        reference: gatewayRef,
+        ...(vouchers.length > 0 ? { vouchers, voucher: vouchers[0] } : {}),
+      });
+    }
+
+    if (explicitFailure) {
+      await env.DB.batch([
+        env.DB
+          .prepare(
+            `UPDATE users
+             SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) + ?, 2),
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+          .bind(totalCharge, userRow.id),
+        env.DB
+          .prepare(
+            `UPDATE vending_orders
+             SET status = 'failed',
+                 gateway_ref = ?
+             WHERE id = ?`
+          )
+          .bind(gatewayRef, orderId),
+      ]);
+
+      const refundedUser = await env.DB
+        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+        .bind(userRow.id)
+        .first();
+      const restoredBalance = refundedUser
+        ? toMoneyNumber(refundedUser.balance)
+        : toMoneyNumber(postDebitBalance + totalCharge);
+
       return jsonResponse(
         {
           success: false,
-          error: gatewayDetail
-            ? `Fulfillment gateway could not complete the request: ${gatewayDetail}`
-            : 'Fulfillment gateway could not complete the request.',
+          error: 'Fulfillment gateway could not complete the request.',
+          newBalance: restoredBalance,
+          balance: restoredBalance,
+          current_balance: restoredBalance,
+          reference: gatewayRef,
         },
         502
       );
     }
 
-    const debitRes = await env.DB
-      .prepare(
-        `UPDATE users
-         SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) - ?, 2),
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND CAST(COALESCE(balance, 0) AS REAL) >= ?`
-      )
-      .bind(totalCharge, userRow.id, totalCharge)
-      .run();
-
-    const debitChanges = Number(debitRes?.meta?.changes ?? 0);
-    if (debitChanges === 0) {
-      const latestUser = await env.DB
-        .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-        .bind(userRow.id)
-        .first();
-      const latestBal = toMoneyNumber(latestUser?.balance);
-      return jsonResponse(
-        { success: false, error: `Insufficient wallet balance (₦${latestBal.toLocaleString()} available).` },
-        400
-      );
-    }
-
-    const newBalance = toMoneyNumber(currentBalance - totalCharge);
-    const orderId = crypto.randomUUID();
-    const ledgerId = crypto.randomUUID();
-    const ledgerUserId = userRow.uuid || userRow.id;
-    const vouchers = isVoucher
-      ? Array.from({ length: quantity }, (_, idx) => buildVoucherSlip(network, unitAmount, idx, gatewayRef))
-      : [];
-
-    await env.DB.batch([
-      env.DB
-        .prepare(
-          `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
-           VALUES (?, ?, 'debit', ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          ledgerId,
-          ledgerUserId,
-          totalCharge,
-          currentBalance,
-          newBalance,
-          orderId,
-          `${orderType.toUpperCase()} - ${planName}`
-        ),
-      env.DB
-        .prepare(
-          `INSERT INTO vending_orders (
-            id, user_id, user_uuid, user_name, type, network, network_slug, data_type,
-            product_code, product_name, recipient_phone, amount, retail_price, margin_percent,
-            is_voucher, quantity, status, gateway_ref, vouchers_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`
-        )
-        .bind(
-          orderId,
-          ledgerUserId,
-          ledgerUserId,
-          userRow.full_name || userRow.email,
-          orderType,
-          network,
-          networkSlug,
-          dataType,
-          productCode,
-          planName,
-          phone,
-          totalCharge,
-          unitAmount,
-          marginPercent,
-          isVoucher ? 1 : 0,
-          quantity,
-          gatewayRef,
-          vouchers.length > 0 ? JSON.stringify(vouchers) : null
-        ),
-    ]);
-
-    const refreshedUser = await env.DB
-      .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
-      .bind(userRow.id)
-      .first();
-    const exactBalance = refreshedUser ? toMoneyNumber(refreshedUser.balance) : newBalance;
-
-    return jsonResponse({
-      success: true,
-      message: isVoucher
-        ? `Successfully generated ${quantity} Airtime E-PIN Voucher Slip(s) via Gateway.`
-        : `${planName} delivered successfully via Gateway.`,
-      newBalance: exactBalance,
-      balance: exactBalance,
-      current_balance: exactBalance,
-      amountDebited: totalCharge,
-      reference: gatewayRef,
-      ...(vouchers.length > 0 ? { vouchers, voucher: vouchers[0] } : {}),
-    });
+    // Uncertain / timed-out outcome: balance remains held and order stays 'pending'
+    return jsonResponse(
+      {
+        success: false,
+        pending: true,
+        error: 'Fulfillment gateway response timed out; order is pending verification.',
+        newBalance: postDebitBalance,
+        balance: postDebitBalance,
+        current_balance: postDebitBalance,
+        amountHeld: totalCharge,
+        reference: gatewayRef,
+        orderId,
+      },
+      202
+    );
   } catch (err) {
     return jsonResponse({ success: false, error: err?.message || 'Vending purchase failed.' }, 500);
   }
