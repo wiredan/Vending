@@ -1,8 +1,35 @@
 import { jsonResponse } from './auth/_helpers.js';
-import { getAgentCatalogPackages, resolveMeleNetwork } from './utils/meledataCatalog.js';
+import { getAgentCatalogPackages, resolveMeleNetwork } from './utils/agentCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
 const ALL_NETWORK_KEYS = ['mtn', 'glo', 'airtel', '9mobile'];
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
+};
+
+function createJsonResponse(payload, status = 200) {
+  if (typeof jsonResponse === 'function') {
+    return jsonResponse(payload, status);
+  }
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function withCors(response) {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
+    headers.set(key, value);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 function toMoneyNumber(val) {
   const num = Number(val);
@@ -76,22 +103,32 @@ function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, 
   });
 }
 
+export async function onRequestOptions() {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function onRequestGet(context) {
-  const { request, env } = context;
+  const { request, env } = context || {};
+
+  if (!request) {
+    return withCors(
+      createJsonResponse({ success: false, error: 'Missing request context.', packages: [] }, 400)
+    );
+  }
 
   try {
     const url = new URL(request.url);
     const uid = url.searchParams.get('userId') || url.searchParams.get('user_id') || '';
     const authCheck = await verifyAgentCaller(request, env, uid);
     if (!authCheck.ok) {
-      return jsonResponse({ success: false, error: authCheck.error }, authCheck.status);
+      return withCors(createJsonResponse({ success: false, error: authCheck.error }, authCheck.status));
     }
 
     const rawNetwork = String(url.searchParams.get('network') || 'all').trim().toLowerCase();
     const isAllNetworks = !rawNetwork || rawNetwork === 'all';
     const dataType = String(url.searchParams.get('type') || url.searchParams.get('dataType') || 'all')
       .trim()
-      .toLowerCase();
+      .toLowerCase() || 'all';
     const activeAgentRate = resolveAgentRate(env);
 
     const agentEnv = {
@@ -113,28 +150,39 @@ export async function onRequestGet(context) {
 
       const packages = results.flat();
 
-      return jsonResponse({
-        success: true,
-        network: 'all',
-        dataType,
-        marginPercent,
-        packages,
-      });
+      return withCors(
+        createJsonResponse({
+          success: true,
+          network: 'all',
+          type: dataType,
+          dataType,
+          marginPercent,
+          packages,
+        })
+      );
     }
 
     const netInfo = resolveMeleNetwork(rawNetwork);
     const rawPackages = await getAgentCatalogPackages(netInfo.key, dataType, agentEnv);
     const packages = formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, marginPercent);
 
-    return jsonResponse({
-      success: true,
-      network: netInfo.key,
-      dataType,
-      marginPercent,
-      packages,
-    });
+    return withCors(
+      createJsonResponse({
+        success: true,
+        network: netInfo.key,
+        type: dataType,
+        dataType,
+        marginPercent,
+        packages,
+      })
+    );
   } catch (err) {
-    return jsonResponse({ success: false, error: err?.message || 'Failed to load Agent packages.' }, 500);
+    return withCors(
+      createJsonResponse(
+        { success: false, error: err?.message || 'Failed to load Agent packages.', packages: [] },
+        500
+      )
+    );
   }
 }
 
