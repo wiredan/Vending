@@ -1,6 +1,6 @@
 const memoryAgentCatalogCache = new Map();
 const CACHE_TTL_MS = 60_000;
-const REQUEST_TIMEOUT_MS = 4_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export const MELEDATA_BASE_URL = 'https://api.meledata.ng/api/v1/developer';
 export const AGENT_PROFIT_MARGIN_RATE = 0.45;
@@ -344,9 +344,7 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
 function matchesRequestedChannel(item, requestedType) {
   const type = String(requestedType || 'all').trim().toLowerCase();
   if (!type || type === 'all' || type === 'data') return true;
-  if (item.dataType === type) return true;
-  if (type === 'share' && (item.dataType === 'sme' || item.dataType === 'gifting')) return true;
-  return false;
+  return item.dataType === type;
 }
 
 function isHidden110MbOneDayPlan(item) {
@@ -366,11 +364,8 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
   const channelMatches = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  if (channelMatches.length > 0) {
-    return channelMatches;
-  }
-
-  return networkPlans;
+  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
+  return channelMatches.length > 0 ? channelMatches : isBroadQuery ? networkPlans : [];
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
@@ -389,9 +384,7 @@ export async function getAgentCatalogPackages(networkParam, typeParam, env) {
 
   let finalItems = [];
   if (livePlans.length > 0) {
-    const allNetworkPlans = livePlans.filter(
-      (item) => item.network === netInfo.key && !isHidden110MbOneDayPlan(item)
-    );
+    const allNetworkPlans = filterAndSortForNetwork(livePlans, netInfo.key, 'all');
     finalItems = filterAndSortForNetwork(livePlans, netInfo.key, dataType);
     if (finalItems.length > 0 || allNetworkPlans.length > 0) {
       await persistLivePlansToD1(env, netInfo.key, dataType, finalItems, allNetworkPlans);
