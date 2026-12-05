@@ -186,7 +186,7 @@ function extractPlanArray(payload) {
   return [];
 }
 
-async function fetchLiveMelePlans(apiKey, marginRate) {
+async function fetchLiveMelePlans(apiKey, marginRate, networkCode = '', fallbackNetwork = 'mtn') {
   if (!apiKey) return [];
   const authHeaders = {
     Authorization: `Token ${apiKey}`,
@@ -194,17 +194,24 @@ async function fetchLiveMelePlans(apiKey, marginRate) {
     'Content-Type': 'application/json',
   };
 
-  const candidateUrls = [
-    `${MELEDATA_BASE_URL}/plans`,
-    `${MELEDATA_BASE_URL}/data/plans`,
-  ];
+  const candidateUrls = networkCode
+    ? [
+        `${MELEDATA_BASE_URL}/plans?network=${encodeURIComponent(networkCode)}`,
+        `${MELEDATA_BASE_URL}/data/plans?network=${encodeURIComponent(networkCode)}`,
+        `${MELEDATA_BASE_URL}/plans`,
+        `${MELEDATA_BASE_URL}/data/plans`,
+      ]
+    : [
+        `${MELEDATA_BASE_URL}/plans`,
+        `${MELEDATA_BASE_URL}/data/plans`,
+      ];
 
   for (const url of candidateUrls) {
     const payload = await fetchJsonWithTimeout(url, authHeaders, REQUEST_TIMEOUT_MS);
     const list = extractPlanArray(payload);
     if (list.length > 0) {
       return list
-        .map((item, idx) => normalizeMelePlan(item, idx, 'mtn', marginRate))
+        .map((item, idx) => normalizeMelePlan(item, idx, fallbackNetwork, marginRate))
         .filter((item) => item.planId > 0 && item.basePrice > 0 && item.retailPrice > 0);
     }
   }
@@ -357,7 +364,7 @@ export async function getAgentCatalogPackages(networkParam, typeParam, env) {
   }
 
   const apiKey = String(env?.MELEDATA_API_KEY || '').trim();
-  const livePlans = await fetchLiveMelePlans(apiKey, marginRate);
+  const livePlans = await fetchLiveMelePlans(apiKey, marginRate, netInfo.code, netInfo.key);
 
   let finalItems = [];
   if (livePlans.length > 0) {
