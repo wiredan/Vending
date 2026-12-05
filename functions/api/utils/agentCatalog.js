@@ -331,20 +331,9 @@ function matchesRequestedChannel(item, requestedType) {
   return item.dataType === type;
 }
 
-function isHidden110MbOneDayPlan(item) {
-  const text = `${item?.name || ''} ${item?.plan_name || ''} ${item?.title || ''} ${item?.size || ''} ${item?.validity || ''}`
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const has110Mb = /\b110\s*mb\b/.test(text);
-  const hasOneDay = /\b1\s*day\b/.test(text);
-  return has110Mb && hasOneDay;
-}
-
 function filterAndSortForNetwork(plans, networkKey, dataType) {
   const networkPlans = plans
-    .filter((item) => item.network === networkKey && !isHidden110MbOneDayPlan(item))
+    .filter((item) => item.network === networkKey)
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
