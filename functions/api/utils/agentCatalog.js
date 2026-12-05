@@ -337,8 +337,7 @@ function filterAndSortForNetwork(plans, networkKey, dataType) {
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
   const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
-  return channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
+  return channelFiltered.length > 0 ? channelFiltered : networkPlans;
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
