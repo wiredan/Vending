@@ -1,10 +1,10 @@
 import { jsonResponse } from './auth/_helpers.js';
 import {
-  getAgentCatalogPackages,
+  getCatalogPackages,
   resolveMeleNetwork,
   MELEDATA_BASE_URL,
-  AGENT_PROFIT_MARGIN_RATE as CATALOG_MARGIN_RATE,
-} from './utils/meledataCatalog.js';
+  DATA_PROFIT_MARGIN_RATE as CATALOG_MARGIN_RATE,
+} from './utils/agentCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
 const DEFAULT_STANDARD_MARGIN_RATE = 0.5;
@@ -135,12 +135,17 @@ export async function onRequestPost(context) {
 
     const activeAgentRate = resolveAgentRate(env);
     const standardRate = resolveStandardRate(env);
+    const agentEnv = {
+      ...env,
+      AGENT_DATA_MARGIN_RATE: activeAgentRate,
+      AGENT_PROFIT_MARGIN_RATE: activeAgentRate,
+    };
     let unitAmount = orderType === 'data' ? 0 : toMoneyNumber(body?.retailPrice ?? body?.amount ?? 0);
     let resolvedPlanId = Number(productCode);
 
     if (orderType === 'data' && productCode) {
       try {
-        const catalog = await getAgentCatalogPackages(network, dataType, env);
+        const catalog = await getCatalogPackages(network, dataType, agentEnv);
         const matchedPkg = Array.isArray(catalog)
           ? catalog.find((p) => p.productCode === productCode || p.id === productCode || p.name === productCode)
           : null;
@@ -208,7 +213,6 @@ export async function onRequestPost(context) {
     let fulfilled = false;
     let explicitFailure = false;
     let uncertainOutcome = false;
-    let gatewayDetail = '';
 
     // 2. Insert a pending order BEFORE sending the gateway request so every attempt is tracked
     await env.DB
@@ -278,7 +282,6 @@ export async function onRequestPost(context) {
 
         if (!gwJson) {
           uncertainOutcome = true;
-          gatewayDetail = `HTTP ${gwRes.status} (empty or non-JSON response)`;
         } else {
           const statusStr = String(gwJson.status || '');
           const isExplicitReject =
@@ -289,13 +292,6 @@ export async function onRequestPost(context) {
 
           if (isExplicitReject) {
             explicitFailure = true;
-            const msg =
-              gwJson?.message ||
-              gwJson?.error ||
-              gwJson?.detail ||
-              gwJson?.status ||
-              `HTTP ${gwRes.status}`;
-            gatewayDetail = `[Gateway ${gwRes.status}] ${String(msg)}`;
           } else if (gwRes.ok) {
             fulfilled = true;
             const refFromResp =
@@ -308,15 +304,11 @@ export async function onRequestPost(context) {
             }
           } else {
             uncertainOutcome = true;
-            gatewayDetail = `HTTP ${gwRes.status}`;
           }
         }
-      } catch (gwErr) {
+      } catch {
+        // Request may have timed out after reaching the gateway; keep hold & pending order
         uncertainOutcome = true;
-        gatewayDetail =
-          gwErr?.name === 'AbortError'
-            ? 'Gateway request timed out after 20000ms.'
-            : gwErr?.message || 'Gateway network error.';
       } finally {
         if (timer) clearTimeout(timer);
       }
@@ -407,9 +399,7 @@ export async function onRequestPost(context) {
       return jsonResponse(
         {
           success: false,
-          error: gatewayDetail
-            ? `Fulfillment gateway could not complete the request: ${gatewayDetail}`
-            : 'Fulfillment gateway could not complete the request.',
+          error: 'Fulfillment gateway could not complete the request.',
           newBalance: restoredBalance,
           balance: restoredBalance,
           current_balance: restoredBalance,
@@ -424,9 +414,7 @@ export async function onRequestPost(context) {
       {
         success: false,
         pending: true,
-        error: gatewayDetail
-          ? `Fulfillment gateway response pending verification: ${gatewayDetail}`
-          : 'Fulfillment gateway response timed out; order is pending verification.',
+        error: 'Fulfillment gateway response timed out; order is pending verification.',
         newBalance: postDebitBalance,
         balance: postDebitBalance,
         current_balance: postDebitBalance,
