@@ -55,6 +55,7 @@ const NETWORKS = [
 const FAST_REQUEST_TIMEOUT_MS = 3500;
 const CATALOG_REQUEST_TIMEOUT_MS = 10_000;
 const CATALOG_CACHE_TTL_MS = 60_000;
+const LIVE_WALLET_SYNC_INTERVAL_MS = 6_000;
 
 const hideVendor = (m) =>
     String(m || '').replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway').replace(/\s+/g, ' ').trim();
@@ -225,6 +226,7 @@ export default function UserVendingHub() {
     const rawUserId = useMemo(() => resolveUserId(user), [user]);
     const names = useMemo(() => splitName(user), [user]);
     const routeCatalogCacheRef = useRef(new Map());
+    const syncInFlightRef = useRef(null);
 
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -329,6 +331,47 @@ export default function UserVendingHub() {
         }
     }, [user, apiHeaders, rawUserId]);
 
+    const runLiveWalletSync = useCallback(async () => {
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        if (!uid) return;
+        if (syncInFlightRef.current) return syncInFlightRef.current;
+
+        const email = resolveUserEmail(user);
+        const task = (async () => {
+            try {
+                const res = await fetchWithTimeout('/api/wallet/sync', {
+                    method: 'POST',
+                    headers: apiHeaders(true),
+                    body: JSON.stringify({ user_id: uid, userId: uid, email: email || undefined })
+                }, FAST_REQUEST_TIMEOUT_MS);
+                const syncData = await res.json().catch(() => null);
+                if (syncData?.success) {
+                    const updated = Number(syncData.current_balance ?? syncData.balance);
+                    if (Number.isFinite(updated)) {
+                        setWalletBalance(prev => {
+                            if (Number(syncData.synced_new_deposits || 0) > 0) {
+                                const delta = Math.max(0, updated - Number(prev || 0));
+                                setVendingStatus(delta > 0
+                                    ? `✅ Successfully synced ₦${delta.toLocaleString()} deposit from bank transfer!`
+                                    : `✅ Synced ${syncData.synced_new_deposits} new deposit(s) from bank transfer!`);
+                            }
+                            return updated;
+                        });
+                        vendingCache.set('balance', updated, rawUserId);
+                    }
+                }
+                await fetchWalletAndAccount();
+            } catch (err) {
+                console.error('Wallet sync error:', err);
+            } finally {
+                syncInFlightRef.current = null;
+            }
+        })();
+
+        syncInFlightRef.current = task;
+        return task;
+    }, [user, rawUserId, apiHeaders, fetchWalletAndAccount]);
+
     useEffect(() => {
         if (authLoading) return;
         let cancelled = false;
@@ -399,42 +442,41 @@ export default function UserVendingHub() {
         if (authLoading) return;
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
-        let cancelled = false;
-        const email = resolveUserEmail(user);
 
-        (async () => {
-            try {
-                const syncData = await fetchWithTimeout('/api/wallet/sync', {
-                    method: 'POST',
-                    headers: apiHeaders(true),
-                    body: JSON.stringify({ user_id: uid, userId: uid, email: email || undefined })
-                }, FAST_REQUEST_TIMEOUT_MS).then(r => r.json().catch(() => null)).catch(() => null);
+        let active = true;
+        const triggerSync = () => {
+            if (!active) return;
+            runLiveWalletSync();
+        };
 
-                if (!cancelled) {
-                    if (syncData?.success) {
-                        const updated = Number(syncData.current_balance);
-                        if (Number.isFinite(updated)) {
-                            setWalletBalance(prev => {
-                                if (syncData.synced_new_deposits > 0) {
-                                    const delta = Math.max(0, updated - Number(prev || 0));
-                                    setVendingStatus(delta > 0
-                                        ? `✅ Successfully synced ₦${delta.toLocaleString()} deposit from bank transfer!`
-                                        : `✅ Synced ${syncData.synced_new_deposits} new deposit(s) from bank transfer!`);
-                                }
-                                return updated;
-                            });
-                            vendingCache.set('balance', updated, rawUserId);
-                        }
-                    }
-                    fetchWalletAndAccount();
-                }
-            } catch (err) {
-                console.error('Wallet sync error:', err);
+        triggerSync();
+
+        const intervalId = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                triggerSync();
             }
-        })();
+        }, LIVE_WALLET_SYNC_INTERVAL_MS);
 
-        return () => { cancelled = true; };
-    }, [authLoading, user, rawUserId, apiHeaders, fetchWalletAndAccount]);
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                triggerSync();
+            }
+        };
+
+        const onWindowFocus = () => {
+            triggerSync();
+        };
+
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        window.addEventListener('focus', onWindowFocus);
+
+        return () => {
+            active = false;
+            window.clearInterval(intervalId);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            window.removeEventListener('focus', onWindowFocus);
+        };
+    }, [authLoading, user, runLiveWalletSync]);
 
     useEffect(() => {
         vendingCache.set('tab', activeTab, rawUserId);
