@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiSmartphone, FiZap, FiLayers, FiArrowLeft, FiAward, FiShield, FiGlobe, FiCheckCircle } from 'react-icons/fi';
+import { FiSmartphone, FiZap, FiLayers, FiArrowLeft, FiAward, FiShield, FiGlobe, FiCheckCircle, FiGift } from 'react-icons/fi';
 import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
@@ -105,7 +105,7 @@ function extractUserVirtualAccount(u) {
     if (va && (va.accountNumber || va.account_number)) {
         const acct = String(va.accountNumber || va.account_number).trim();
         const name = va.accountName || va.accountHolderName || u.full_name || '';
-        return { ...va, accountNumber: acct, bankName: va.bankName || u.virtual_bank_name || 'Paystack-Titan', accountName: name, accountHolderName: va.accountHolderName || name };
+        return { ...va, accountNumber: acct, bankName: va.bankName || u.virtual_bank_name || 'Paystack-Titan', accountName: name, accountHolderName: name };
     }
     if (u.virtual_account_number) {
         const name = u.virtual_account_name || u.full_name || '';
@@ -256,6 +256,14 @@ export default function UserVendingHub() {
     const [vendingStatus, setVendingStatus] = useState('');
     const [voucherReceipt, setVoucherReceipt] = useState(null);
     const [voucherListReceipts, setVoucherListReceipts] = useState([]);
+    const [bonusInfo, setBonusInfo] = useState({
+        bonusRatePercent: 10,
+        totalCompletedSales: 0,
+        totalBonusEarned: 0,
+        totalBonusClaimed: 0,
+        claimableBonus: 0,
+    });
+    const [claimingBonus, setClaimingBonus] = useState(false);
 
     const normalizedEmail = String(user?.email || '').trim().toLowerCase();
     const normalizedRole = String(user?.role || '').trim().toLowerCase();
@@ -264,7 +272,8 @@ export default function UserVendingHub() {
         normalizedRole === 'admin' ||
         normalizedRole === 'super_admin' ||
         Number(user?.is_admin) === 1;
-    const canSeeTeamLink = isAdminUser || isAgentAccount(user);
+    const isAgent = isAgentAccount(user);
+    const canSeeTeamLink = isAdminUser || isAgent;
 
     useEffect(() => {
         const onThemeSync = (event) => {
@@ -305,6 +314,69 @@ export default function UserVendingHub() {
             ...(token ? { Authorization: `Bearer ${token}` } : {})
         };
     }, [authToken, user]);
+
+    const fetchAgentBonus = useCallback(async () => {
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        if (!uid || !isAgent) return;
+        try {
+            const res = await fetchWithTimeout(
+                `/api/agent-bonus?userId=${encodeURIComponent(uid)}`,
+                { headers: apiHeaders(false) },
+                FAST_REQUEST_TIMEOUT_MS
+            );
+            const data = await res.json().catch(() => null);
+            if (res.ok && data?.success) {
+                setBonusInfo({
+                    bonusRatePercent: Number(data.bonusRatePercent ?? 10),
+                    totalCompletedSales: Number(data.totalCompletedSales ?? 0),
+                    totalBonusEarned: Number(data.totalBonusEarned ?? 0),
+                    totalBonusClaimed: Number(data.totalBonusClaimed ?? 0),
+                    claimableBonus: Number(data.claimableBonus ?? 0),
+                });
+            }
+        } catch (err) {
+            console.error('fetchAgentBonus error:', err);
+        }
+    }, [user, isAgent, apiHeaders]);
+
+    const handleClaimAgentBonus = async () => {
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        if (!uid || !isAgent || claimingBonus) return;
+        setClaimingBonus(true);
+        try {
+            const res = await fetch('/api/agent-bonus', {
+                method: 'POST',
+                headers: apiHeaders(true),
+                body: JSON.stringify({ userId: uid }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.success) {
+                const nextBal = Number(data.newBalance ?? data.balance ?? data.current_balance);
+                if (Number.isFinite(nextBal)) {
+                    setWalletBalance(nextBal);
+                    vendingCache.set('balance', nextBal, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: nextBal });
+                    }
+                }
+                setBonusInfo({
+                    bonusRatePercent: Number(data.bonusRatePercent ?? 10),
+                    totalCompletedSales: Number(data.totalCompletedSales ?? bonusInfo.totalCompletedSales),
+                    totalBonusEarned: Number(data.totalBonusEarned ?? bonusInfo.totalBonusEarned),
+                    totalBonusClaimed: Number(data.totalBonusClaimed ?? bonusInfo.totalBonusClaimed),
+                    claimableBonus: Number(data.claimableBonus ?? 0),
+                });
+                setVendingStatus(`✅ Success: ${data.message || 'Claimed 10% agent sales bonus.'}`);
+                fetchWalletAndAccount();
+            } else {
+                setVendingStatus(`❌ Failed: ${data?.error || 'Could not claim 10% sales bonus.'}`);
+            }
+        } catch {
+            setVendingStatus('❌ Network error claiming 10% sales bonus.');
+        } finally {
+            setClaimingBonus(false);
+        }
+    };
 
     const fetchWalletAndAccount = useCallback(async () => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
@@ -373,6 +445,11 @@ export default function UserVendingHub() {
         syncInFlightRef.current = task;
         return task;
     }, [user, rawUserId, apiHeaders, fetchWalletAndAccount]);
+
+    useEffect(() => {
+        if (authLoading) return;
+        fetchAgentBonus();
+    }, [authLoading, fetchAgentBonus]);
 
     useEffect(() => {
         if (authLoading) return;
@@ -638,6 +715,7 @@ export default function UserVendingHub() {
                     vendingCache.set('balance', nextBal, rawUserId);
                 }
                 fetchWalletAndAccount();
+                fetchAgentBonus();
                 if (result.vouchers) setVoucherListReceipts(result.vouchers);
                 else if (result.voucher) setVoucherReceipt(result.voucher);
             } else {
@@ -745,6 +823,44 @@ export default function UserVendingHub() {
                     </div>
                 )}
             </header>
+
+            {isAgent && (
+                <div className={`mb-5 px-4 py-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    isBrown ? 'bg-[#fffaf4]/95 border-[#d8c4ac]' : 'bg-white/95 border-emerald-200/90'
+                }`}>
+                    <div className="flex items-start sm:items-center gap-3">
+                        <span className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 border border-emerald-500/30 shrink-0">
+                            <FiGift size={16} />
+                        </span>
+                        <div className="text-xs">
+                            <div className="font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                                10% Agent Sales Bonus
+                            </div>
+                            <p className={`${ui.sub} mt-0.5 font-mono text-[11px]`}>
+                                Claimable: <strong className="text-emerald-700">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                {' • '}Earned: ₦{Number(bonusInfo.totalBonusEarned || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                {' • '}Claimed: ₦{Number(bonusInfo.totalBonusClaimed || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleClaimAgentBonus}
+                        disabled={claimingBonus || Number(bonusInfo.claimableBonus || 0) <= 0}
+                        className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all shrink-0 ${
+                            Number(bonusInfo.claimableBonus || 0) > 0 && !claimingBonus
+                                ? 'bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 cursor-pointer shadow-xs'
+                                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                        }`}
+                    >
+                        {claimingBonus
+                            ? 'Claiming...'
+                            : Number(bonusInfo.claimableBonus || 0) > 0
+                                ? `Claim ₦${Number(bonusInfo.claimableBonus).toLocaleString()} Bonus`
+                                : 'No Bonus to Claim'}
+                    </button>
+                </div>
+            )}
 
             <div className={`mb-5 px-4 py-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                 isBrown ? 'bg-[#fffaf4]/90 border-[#d8c4ac] shadow-2xs' : 'bg-white/90 border-slate-200/85 shadow-2xs'
