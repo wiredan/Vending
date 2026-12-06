@@ -1,8 +1,31 @@
 import { jsonResponse } from './auth/_helpers.js';
-import { getAgentCatalogPackages, resolveMeleNetwork } from './utils/agentCatalog.js';
+import {
+  DATA_BUNDLE_TYPES_BY_NETWORK,
+  DATA_TYPE_LABELS,
+  MELE_DATA_ROUTES,
+  MELEDATA_BASE_URL,
+  getAgentCatalogPackages,
+  resolveMeleNetwork,
+} from './utils/agentCatalog.js';
 
 const AGENT_DATA_MARGIN_RATE = 0.45;
 const ALL_NETWORK_KEYS = ['mtn', 'glo', 'airtel', '9mobile'];
+const ALL_DATA_BUNDLE_TYPES = ['sme', 'sme2', 'cg', 'gifting', 'share', 'hot', 'social'];
+const ROUTE_MAP = {
+  baseUrl: MELEDATA_BASE_URL,
+  catalog: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.catalog}`,
+  plans: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.plansAlias}`,
+  purchase: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.purchase}`,
+  purchaseAlias: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.purchaseAlias}`,
+  airtime: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.airtime}`,
+  airtimeAlias: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.airtimeAlias}`,
+  status: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.status}`,
+  airtimeStatus: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.airtimeStatus}`,
+  transactionStatus: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.transactionStatus}`,
+  wallet: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.wallet}`,
+  walletAlias: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.walletAlias}`,
+  webhook: `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.webhook}`,
+};
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
@@ -55,6 +78,47 @@ function resolveAgentRate(env) {
   return parsed > 1 ? parsed / 100 : parsed;
 }
 
+function normalizeRequestedBundleType(rawType) {
+  const t = String(rawType ?? 'all').trim().toLowerCase();
+  if (!t || t === 'all' || t === '*' || t === 'everything') return 'all';
+  if (t === 'data' || t === 'bundle' || t === 'bundles') return 'all';
+  if (t === 'corporate' || t === 'corporate_gifting' || t === 'corporate gifting' || t === 'cg') {
+    return 'cg';
+  }
+  if (t === 'sme2' || t === 'sme 2' || t === 'always_on' || t === 'always on') return 'sme2';
+  if (t === 'sme_data' || t === 'sme data' || t === 'sme') return 'sme';
+  if (t === 'gift' || t === 'gifting' || t === 'data_gifting') return 'gifting';
+  if (t === 'share' || t === 'data_share' || t === 'awuf') return 'share';
+  if (t === 'hot' || t === 'hot_deals' || t === 'hot deals') return 'hot';
+  if (t === 'social' || t === 'social_plan' || t === 'social plans') return 'social';
+  return t;
+}
+
+function getBundleTypesForNetwork(netKey) {
+  const list = DATA_BUNDLE_TYPES_BY_NETWORK?.[netKey];
+  return Array.isArray(list) && list.length > 0 ? list : ALL_DATA_BUNDLE_TYPES;
+}
+
+function buildBundleTypeCatalog(netKey = 'all') {
+  const keys =
+    netKey && netKey !== 'all'
+      ? getBundleTypesForNetwork(netKey)
+      : ALL_DATA_BUNDLE_TYPES;
+
+  return keys.map((key) => ({
+    key,
+    label: DATA_TYPE_LABELS?.[key] || key.toUpperCase(),
+  }));
+}
+
+function buildNetworkRoutes(netInfo) {
+  return {
+    ...ROUTE_MAP,
+    purchaseForNetwork: `${ROUTE_MAP.purchase} (network: "${netInfo.code}" / ${netInfo.numericId})`,
+    catalogForNetwork: `${ROUTE_MAP.catalog}?network=${encodeURIComponent(netInfo.code)}`,
+  };
+}
+
 async function verifyAgentCaller(request, env, explicitUid = '') {
   const uid = String(explicitUid || request.headers.get('X-User-Id') || '').trim();
   if (!uid) {
@@ -77,6 +141,9 @@ async function verifyAgentCaller(request, env, explicitUid = '') {
 }
 
 function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, marginPercent) {
+  const supportedTypes = getBundleTypesForNetwork(netInfo.key);
+  const netRoutes = buildNetworkRoutes(netInfo);
+
   return (Array.isArray(rawPackages) ? rawPackages : []).map((pkg, idx) => {
     const itemNet = pkg?.network ? resolveMeleNetwork(pkg.network) : netInfo;
     const basePrice = toMoneyNumber(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
@@ -87,6 +154,9 @@ function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, 
         : existingRetail;
 
     const rawCode = String(pkg?.productCode || pkg?.id || `agent-${itemNet.key}-${idx}`);
+    const resolvedType = normalizeRequestedBundleType(
+      pkg?.dataType || (dataType && dataType !== 'all' ? dataType : 'data')
+    );
 
     return {
       ...pkg,
@@ -94,7 +164,11 @@ function formatNetworkPackages(rawPackages, netInfo, dataType, activeAgentRate, 
       productCode: rawCode,
       network: itemNet.key,
       networkCode: itemNet.code,
-      dataType: String(pkg?.dataType || dataType || 'data'),
+      dataType: resolvedType === 'all' ? 'data' : resolvedType,
+      dataTypeLabel: DATA_TYPE_LABELS?.[resolvedType] || String(resolvedType).toUpperCase(),
+      supportedBundleTypes: supportedTypes,
+      routes: netRoutes,
+      route: pkg?.route || ROUTE_MAP.purchase,
       basePrice,
       retailPrice: agentRetailPrice,
       price: agentRetailPrice,
@@ -126,9 +200,9 @@ export async function onRequestGet(context) {
 
     const rawNetwork = String(url.searchParams.get('network') || 'all').trim().toLowerCase();
     const isAllNetworks = !rawNetwork || rawNetwork === 'all';
-    const dataType = String(url.searchParams.get('type') || url.searchParams.get('dataType') || 'all')
-      .trim()
-      .toLowerCase() || 'all';
+    const dataType = normalizeRequestedBundleType(
+      url.searchParams.get('type') || url.searchParams.get('dataType') || 'all'
+    );
     const activeAgentRate = resolveAgentRate(env);
 
     const agentEnv = {
@@ -140,6 +214,13 @@ export async function onRequestGet(context) {
     const marginPercent = Math.round(activeAgentRate * 100);
 
     if (isAllNetworks) {
+      const bundleTypesByNetwork = Object.fromEntries(
+        ALL_NETWORK_KEYS.map((key) => [key, buildBundleTypeCatalog(key)])
+      );
+      const routesByNetwork = Object.fromEntries(
+        ALL_NETWORK_KEYS.map((key) => [key, buildNetworkRoutes(resolveMeleNetwork(key))])
+      );
+
       const results = await Promise.all(
         ALL_NETWORK_KEYS.map(async (netKey) => {
           const netInfo = resolveMeleNetwork(netKey);
@@ -157,6 +238,10 @@ export async function onRequestGet(context) {
           type: dataType,
           dataType,
           marginPercent,
+          bundleTypes: buildBundleTypeCatalog('all'),
+          bundleTypesByNetwork,
+          routes: ROUTE_MAP,
+          routesByNetwork,
           packages,
         })
       );
@@ -173,6 +258,11 @@ export async function onRequestGet(context) {
         type: dataType,
         dataType,
         marginPercent,
+        bundleTypes: buildBundleTypeCatalog(netInfo.key),
+        bundleTypesByNetwork: {
+          [netInfo.key]: buildBundleTypeCatalog(netInfo.key),
+        },
+        routes: buildNetworkRoutes(netInfo),
         packages,
       })
     );
