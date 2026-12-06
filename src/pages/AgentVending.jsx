@@ -26,8 +26,21 @@ import { vendingCache } from '../utils/vendingCache';
 import { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme } from '../components/Navbar';
 
 export const AGENT_DATA_PROFIT_MARGIN_RATE = 0.45;
+export const MELEDATA_API_BASE = 'https://api.meledata.ng/api/v1/developer';
 
-const ALL_DATA_TYPES = ['all', 'data', 'gifting', 'share', 'sme', 'cg'];
+const ALL_DATA_TYPES = ['all', 'data', 'sme', 'sme2', 'cg', 'gifting', 'share', 'hot', 'social'];
+
+const DATA_TYPE_ROUTE_MAP = {
+  all: '/developer/data/plans',
+  data: '/developer/data',
+  sme: '/developer/data',
+  sme2: '/developer/data',
+  cg: '/developer/data',
+  gifting: '/developer/data',
+  share: '/developer/data',
+  hot: '/developer/data',
+  social: '/developer/data',
+};
 
 const AGENT_NETWORKS = [
   { id: 'mtn', name: 'MTN', types: ALL_DATA_TYPES },
@@ -35,6 +48,16 @@ const AGENT_NETWORKS = [
   { id: 'airtel', name: 'Airtel', types: ALL_DATA_TYPES },
   { id: '9mobile', name: '9mobile', types: ALL_DATA_TYPES },
 ];
+
+function resolveBundleRoute(item, fallbackNetwork = 'mtn', fallbackDataType = 'data') {
+  if (item?.route && String(item.route).trim()) {
+    return String(item.route).trim();
+  }
+  const netCode = String(item?.networkCode || item?.network || fallbackNetwork).trim().toUpperCase();
+  const dt = String(item?.dataType || item?.data_type || fallbackDataType).trim().toLowerCase();
+  const relPath = DATA_TYPE_ROUTE_MAP[dt] || DATA_TYPE_ROUTE_MAP.data;
+  return `${MELEDATA_API_BASE}${relPath.replace('/developer', '')}?network=${encodeURIComponent(netCode)}&channel=${encodeURIComponent(dt)}`;
+}
 
 function toMoney(val) {
   const num = Number(val);
@@ -126,11 +149,13 @@ function formatPricedPackages(rawList, fallbackNetwork = 'mtn', fallbackDataType
     const code = String(
       item?.productCode || item?.product_code || item?.id || `${net}-${idx}`
     ).trim();
+    const route = resolveBundleRoute(item, net, dt);
     const formatted = {
       ...item,
       network: net,
       dataType: dt,
       productCode: code,
+      route,
       agentRetailPrice: computeAgentDataPrice(item),
     };
     return {
@@ -147,7 +172,11 @@ function mergeBundlesSorted(lists) {
       const item = group[i];
       const key = item?._bundleKey || buildBundleKey(item, i);
       if (!deduped.has(key)) {
-        deduped.set(key, { ...item, _bundleKey: key });
+        deduped.set(key, {
+          ...item,
+          route: resolveBundleRoute(item, item?.network || 'mtn', item?.dataType || 'data'),
+          _bundleKey: key,
+        });
       }
     }
   }
@@ -374,12 +403,24 @@ export default function AgentVending() {
     [packages, allNetworkBundles, selectedProductCode]
   );
 
+  const activeRouteUrl = useMemo(() => {
+    if (activePackage) {
+      return resolveBundleRoute(
+        activePackage,
+        activePackage.network || selectedNetwork,
+        activePackage.dataType || selectedDataType
+      );
+    }
+    return resolveBundleRoute(null, selectedNetwork, selectedDataType);
+  }, [activePackage, selectedNetwork, selectedDataType]);
+
   const visibleCatalogBundles = useMemo(() => {
     const sourceList = catalogViewMode === 'all' ? allNetworkBundles : packages;
     const term = String(bundleSearch || '').trim().toLowerCase();
     if (!term) return sourceList;
     return sourceList.filter((item) => {
-      const hay = `${item.name || ''} ${item.network || ''} ${item.dataType || ''} ${item.productCode || ''}`.toLowerCase();
+      const resolvedRoute = resolveBundleRoute(item, item.network, item.dataType);
+      const hay = `${item.name || ''} ${item.network || ''} ${item.dataType || ''} ${item.productCode || ''} ${resolvedRoute}`.toLowerCase();
       return hay.includes(term);
     });
   }, [catalogViewMode, allNetworkBundles, packages, bundleSearch]);
@@ -429,6 +470,7 @@ export default function AgentVending() {
           dataType: activePackage.dataType || (selectedDataType === 'all' ? 'data' : selectedDataType),
           productCode: activePackage.productCode,
           planName: activePackage.name,
+          route: activeRouteUrl,
           amount: activePackage.agentRetailPrice,
           retailPrice: activePackage.agentRetailPrice,
           phone: cleanPhone,
@@ -566,6 +608,9 @@ export default function AgentVending() {
             <p className={subClass}>
               Bundles on this desk apply dedicated Agent rates rather than standard user rates, and settle directly from your D1 balance.
             </p>
+            <p className={`font-mono text-[10px] break-all ${subClass}`}>
+              Route: {activeRouteUrl}
+            </p>
           </div>
         </div>
 
@@ -666,6 +711,9 @@ export default function AgentVending() {
                       </span>
                     </div>
                     <p className="font-bold truncate mt-1">{activePackage.name}</p>
+                    <p className={`font-mono text-[10px] truncate mt-0.5 ${subClass}`}>
+                      {activeRouteUrl}
+                    </p>
                   </div>
                   <span className="font-mono font-black text-sm text-emerald-600 shrink-0">
                     {formatNaira(activePackage.agentRetailPrice || 0)}
@@ -754,6 +802,11 @@ export default function AgentVending() {
                 {visibleCatalogBundles.map((pkg, idx) => {
                   const key = pkg._bundleKey || buildBundleKey(pkg, idx);
                   const isChosen = selectedProductCode === key;
+                  const itemRoute = resolveBundleRoute(
+                    pkg,
+                    pkg.network || selectedNetwork,
+                    pkg.dataType || selectedDataType
+                  );
                   return (
                     <button
                       key={key}
@@ -775,6 +828,9 @@ export default function AgentVending() {
                           </span>
                         </div>
                         <p className="text-xs font-extrabold truncate mt-1">{pkg.name}</p>
+                        <p className={`font-mono text-[10px] truncate mt-0.5 ${subClass}`}>
+                          {itemRoute}
+                        </p>
                       </div>
                       <span className="font-mono text-xs font-black text-emerald-600 shrink-0">
                         {formatNaira(pkg.agentRetailPrice || 0)}
