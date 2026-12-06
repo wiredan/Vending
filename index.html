@@ -14,11 +14,36 @@
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
     <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(() => {});
-        });
-      }
+      window.addEventListener('load', async () => {
+        const box = document.createElement('div');
+        box.style.cssText =
+          'position:fixed;bottom:8px;left:8px;right:8px;z-index:99999;background:#111827;color:#f9fafb;font-size:11px;line-height:1.4;padding:8px 10px;border-radius:8px;border:1px solid #374151;font-family:monospace;word-break:break-word;';
+        (document.body || document.documentElement).appendChild(box);
+
+        const checks = [];
+        if (!('serviceWorker' in navigator)) {
+          checks.push('SW: UNSUPPORTED');
+        } else {
+          try {
+            const reg = await navigator.serviceWorker.register('/sw.js');
+            checks.push('SW: OK (' + reg.scope + ')');
+          } catch (e) {
+            checks.push('SW: ERR - ' + e.message);
+          }
+        }
+
+        for (const path of ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']) {
+          try {
+            const res = await fetch(path, { cache: 'no-store' });
+            const type = (res.headers.get('content-type') || 'unknown').split(';')[0];
+            checks.push(path + ': ' + res.status + ' [' + type + ']');
+          } catch (e) {
+            checks.push(path + ': ERR');
+          }
+        }
+
+        box.textContent = checks.join(' | ');
+      });
     </script>
   </body>
 </html>
