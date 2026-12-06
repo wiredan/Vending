@@ -246,4 +246,16 @@ export async function onRequestPost(context) {
   }
 }
 
-export default onRequestPost;
+export async function onRequest(context) {
+  const method = String(context?.request?.method || 'GET').toUpperCase();
+  if (method === 'OPTIONS') return onRequestOptions(context);
+  if (method === 'GET') return onRequestGet(context);
+  if (method === 'POST') return onRequestPost(context);
+  return jsonRes({ success: false, error: 'Method not allowed.' }, 405);
+}
+
+export default {
+  fetch(request, env, ctx) {
+    return onRequest({ request, env, ctx });
+  },
+};
