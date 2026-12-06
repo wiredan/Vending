@@ -322,7 +322,7 @@ export default function UserVendingHub() {
             const res = await fetchWithTimeout(
                 `/api/agent-bonus?userId=${encodeURIComponent(uid)}`,
                 { headers: apiHeaders(false) },
-                FAST_REQUEST_TIMEOUT_MS
+                CATALOG_REQUEST_TIMEOUT_MS
             );
             const data = await res.json().catch(() => null);
             if (res.ok && data?.success) {
@@ -333,6 +333,8 @@ export default function UserVendingHub() {
                     totalBonusClaimed: Number(data.totalBonusClaimed ?? 0),
                     claimableBonus: Number(data.claimableBonus ?? 0),
                 });
+            } else {
+                console.warn('fetchAgentBonus non-ok response:', res.status, data);
             }
         } catch (err) {
             console.error('fetchAgentBonus error:', err);
