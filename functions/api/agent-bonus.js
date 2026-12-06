@@ -55,7 +55,6 @@ async function queryCompletedSalesTotal(db, uids) {
   if (!uids.length) return 0;
   const placeholders = uids.map(() => '?').join(', ');
 
-  // Your D1 schema confirmed vending_orders has: user_id, user_uuid, amount, retail_price, status
   const row = await db
     .prepare(
       `SELECT COALESCE(
