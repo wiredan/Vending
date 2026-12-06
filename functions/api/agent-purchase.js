@@ -47,6 +47,21 @@ function resolveStandardRate(env) {
   return parseRate(env?.DATA_PROFIT_MARGIN_RATE, DATA_PROFIT_MARGIN_RATE ?? DEFAULT_STANDARD_MARGIN_RATE);
 }
 
+function normalizeBundleTypeInput(rawType, fallback = 'data') {
+  const t = String(rawType ?? fallback).trim().toLowerCase();
+  if (!t || t === 'all' || t === '*' || t === 'everything') return fallback;
+  if (t === 'corporate' || t === 'corporate_gifting' || t === 'corporate gifting' || t === 'cg') {
+    return 'cg';
+  }
+  if (t === 'sme2' || t === 'sme 2' || t === 'always_on' || t === 'always on') return 'sme2';
+  if (t === 'sme_data' || t === 'sme data' || t === 'sme') return 'sme';
+  if (t === 'gift' || t === 'gifting' || t === 'data_gifting') return 'gifting';
+  if (t === 'share' || t === 'data_share' || t === 'awuf') return 'share';
+  if (t === 'hot' || t === 'hot_deals' || t === 'hot deals') return 'hot';
+  if (t === 'social' || t === 'social_plan' || t === 'social plans') return 'social';
+  return t;
+}
+
 function computeAgentUnitFromPackage(pkg, activeAgentRate, standardRate) {
   const basePrice = toMoneyNumber(pkg?.basePrice ?? pkg?.reseller_price ?? pkg?.cost ?? 0);
   if (basePrice > 0) {
@@ -102,7 +117,10 @@ export async function onRequestPost(context) {
     const netInfo = resolveMeleNetwork(body?.network || body?.networkSlug || 'mtn');
     const network = netInfo.key;
     const networkSlug = netInfo.code;
-    const dataType = String(body?.dataType || (orderType === 'airtime' || isVoucher ? 'airtime' : 'data')).trim().toLowerCase();
+    const dataType = normalizeBundleTypeInput(
+      body?.dataType,
+      orderType === 'airtime' || isVoucher ? 'airtime' : 'data'
+    );
     const productCode = String(body?.productCode || '').trim();
     let planName = maskGateway(
       String(
@@ -145,10 +163,21 @@ export async function onRequestPost(context) {
 
     if (orderType === 'data' && productCode) {
       try {
-        const catalog = await getCatalogPackages(network, dataType, agentEnv);
-        const matchedPkg = Array.isArray(catalog)
-          ? catalog.find((p) => p.productCode === productCode || p.id === productCode || p.name === productCode)
-          : null;
+        const lookupTypes = dataType && dataType !== 'data' ? [dataType, 'all'] : ['all'];
+        let matchedPkg = null;
+        for (const lookupType of lookupTypes) {
+          const catalog = await getCatalogPackages(network, lookupType, agentEnv);
+          matchedPkg = Array.isArray(catalog)
+            ? catalog.find(
+                (p) =>
+                  p.productCode === productCode ||
+                  p.id === productCode ||
+                  String(p.planId) === productCode ||
+                  p.name === productCode
+              )
+            : null;
+          if (matchedPkg) break;
+        }
         if (matchedPkg) {
           if (matchedPkg.name) planName = maskGateway(matchedPkg.name);
           if (Number(matchedPkg.planId) > 0) resolvedPlanId = Number(matchedPkg.planId);
@@ -177,7 +206,7 @@ export async function onRequestPost(context) {
     const debitRes = await env.DB
       .prepare(
         `UPDATE users
-         SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) - ?, 2),
+         SET balance = ROUND(MAX(0, CAST(COALESCE(balance, 0) AS REAL) - ?), 2),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND CAST(COALESCE(balance, 0) AS REAL) >= ?`
       )
@@ -197,13 +226,14 @@ export async function onRequestPost(context) {
       );
     }
 
+    const expectedPostDebitBalance = toMoneyNumber(Math.max(0, currentBalance - totalCharge));
     const debitedUser = await env.DB
       .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
       .bind(userRow.id)
       .first();
-    const postDebitBalance = debitedUser
-      ? toMoneyNumber(debitedUser.balance)
-      : toMoneyNumber(currentBalance - totalCharge);
+    const queriedDebitedBal = debitedUser ? toMoneyNumber(debitedUser.balance) : expectedPostDebitBalance;
+    const postDebitBalance =
+      queriedDebitedBal <= expectedPostDebitBalance ? queriedDebitedBal : expectedPostDebitBalance;
 
     const marginPercent = orderType === 'data' ? Math.round(activeAgentRate * 100) : 0;
     const requestRef = `AGT-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
@@ -362,6 +392,8 @@ export async function onRequestPost(context) {
         newBalance: postDebitBalance,
         balance: postDebitBalance,
         current_balance: postDebitBalance,
+        walletBalance: postDebitBalance,
+        previousBalance: currentBalance,
         amountDebited: totalCharge,
         reference: gatewayRef,
         ...(vouchers.length > 0 ? { vouchers, voucher: vouchers[0] } : {}),
@@ -403,6 +435,7 @@ export async function onRequestPost(context) {
           newBalance: restoredBalance,
           balance: restoredBalance,
           current_balance: restoredBalance,
+          walletBalance: restoredBalance,
           reference: gatewayRef,
         },
         502
@@ -418,6 +451,7 @@ export async function onRequestPost(context) {
         newBalance: postDebitBalance,
         balance: postDebitBalance,
         current_balance: postDebitBalance,
+        walletBalance: postDebitBalance,
         amountHeld: totalCharge,
         reference: gatewayRef,
         orderId,
