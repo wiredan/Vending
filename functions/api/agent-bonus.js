@@ -1,5 +1,3 @@
-import { jsonResponse } from './auth/_helpers.js';
-
 export const AGENT_SALES_BONUS_RATE = 0.1; // 10% bonus on agent sales
 
 const CORS_HEADERS = {
@@ -8,25 +6,13 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-User-Id',
 };
 
-function createJsonResponse(payload, status = 200) {
-  if (typeof jsonResponse === 'function') {
-    return jsonResponse(payload, status);
-  }
+function jsonRes(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-function withCors(response) {
-  const headers = new Headers(response.headers);
-  for (const [key, value] of Object.entries(CORS_HEADERS)) {
-    headers.set(key, value);
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
   });
 }
 
@@ -65,65 +51,30 @@ async function ensureBonusSchema(db) {
     .run();
 }
 
-async function getTableColumns(db, tableName) {
-  try {
-    const res = await db.prepare(`PRAGMA table_info(${tableName})`).all();
-    const rows = Array.isArray(res?.results) ? res.results : [];
-    return new Set(rows.map((r) => String(r?.name || '').toLowerCase()).filter(Boolean));
-  } catch {
-    return new Set();
-  }
-}
-
 async function queryCompletedSalesTotal(db, uids) {
   if (!uids.length) return 0;
   const placeholders = uids.map(() => '?').join(', ');
 
-  // Prefer vending_orders if present, otherwise fall back to transactions
-  for (const tableName of ['vending_orders', 'transactions']) {
-    const cols = await getTableColumns(db, tableName);
-    if (cols.size === 0) continue;
+  // Your D1 schema confirmed vending_orders has: user_id, user_uuid, amount, retail_price, status
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(
+         SUM(
+           CASE
+             WHEN CAST(COALESCE(amount, 0) AS REAL) > 0 THEN CAST(amount AS REAL)
+             ELSE CAST(COALESCE(retail_price, 0) AS REAL)
+           END
+         ),
+         0
+       ) AS total_sales
+       FROM vending_orders
+       WHERE LOWER(TRIM(COALESCE(status, ''))) IN ('completed', 'success', 'successful', 'delivered')
+         AND (user_id IN (${placeholders}) OR user_uuid IN (${placeholders}))`
+    )
+    .bind(...uids, ...uids)
+    .first();
 
-    const amountCol = cols.has('amount')
-      ? 'amount'
-      : cols.has('price')
-        ? 'price'
-        : cols.has('total_amount')
-          ? 'total_amount'
-          : null;
-    if (!amountCol) continue;
-
-    const userCols = ['user_id', 'user_uuid', 'agent_id', 'agent_uuid'].filter((c) => cols.has(c));
-    if (!userCols.length) continue;
-
-    const userWhere = userCols.map((c) => `${c} IN (${placeholders})`).join(' OR ');
-    const userBinds = userCols.flatMap(() => uids);
-
-    const statusCondition = cols.has('status')
-      ? "AND LOWER(COALESCE(status, '')) IN ('completed', 'success', 'successful', 'delivered')"
-      : '';
-
-    const typeCondition =
-      tableName === 'transactions' && cols.has('type')
-        ? "AND LOWER(COALESCE(type, '')) IN ('data', 'airtime', 'voucher', 'vending', 'purchase')"
-        : '';
-
-    const row = await db
-      .prepare(
-        `SELECT COALESCE(SUM(CAST(${amountCol} AS REAL)), 0) AS total_sales
-         FROM ${tableName}
-         WHERE 1 = 1
-           ${statusCondition}
-           ${typeCondition}
-           AND (${userWhere})`
-      )
-      .bind(...userBinds)
-      .first();
-
-    return toMoney(row?.total_sales);
-  }
-
-  return 0;
+  return toMoney(row?.total_sales);
 }
 
 export async function getAgentBonusSummary(db, userRow) {
@@ -165,7 +116,7 @@ export async function onRequestGet(context) {
 
   try {
     if (!env?.DB) {
-      return withCors(createJsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500));
+      return jsonRes({ success: false, error: 'Database binding DB is missing.' }, 500);
     }
 
     const url = new URL(request.url);
@@ -177,7 +128,7 @@ export async function onRequestGet(context) {
     ).trim();
 
     if (!uid) {
-      return withCors(createJsonResponse({ success: false, error: 'Agent userId is required.' }, 400));
+      return jsonRes({ success: false, error: 'Agent userId is required.' }, 400);
     }
 
     const userRow = await env.DB
@@ -186,24 +137,20 @@ export async function onRequestGet(context) {
       .first();
 
     if (!userRow) {
-      return withCors(createJsonResponse({ success: false, error: 'User account not found.' }, 404));
+      return jsonRes({ success: false, error: 'User account not found.' }, 404);
     }
 
     if (!isAgent(userRow)) {
-      return withCors(createJsonResponse({ success: false, error: 'Account is not registered as an Agent.' }, 403));
+      return jsonRes({ success: false, error: 'Account is not registered as an Agent.' }, 403);
     }
 
     const summary = await getAgentBonusSummary(env.DB, userRow);
-    return withCors(
-      createJsonResponse({
-        success: true,
-        ...summary,
-      })
-    );
+    return jsonRes({
+      success: true,
+      ...summary,
+    });
   } catch (err) {
-    return withCors(
-      createJsonResponse({ success: false, error: err?.message || 'Failed to load bonus summary.' }, 500)
-    );
+    return jsonRes({ success: false, error: err?.message || 'Failed to load bonus summary.' }, 500);
   }
 }
 
@@ -212,13 +159,13 @@ export async function onRequestPost(context) {
 
   try {
     if (!env?.DB) {
-      return withCors(createJsonResponse({ success: false, error: 'Database binding DB is missing.' }, 500));
+      return jsonRes({ success: false, error: 'Database binding DB is missing.' }, 500);
     }
 
     const body = await request.json().catch(() => ({}));
     const uid = String(body?.userId || body?.user_id || request.headers.get('X-User-Id') || '').trim();
     if (!uid) {
-      return withCors(createJsonResponse({ success: false, error: 'Agent userId is required.' }, 400));
+      return jsonRes({ success: false, error: 'Agent userId is required.' }, 400);
     }
 
     const userRow = await env.DB
@@ -227,14 +174,13 @@ export async function onRequestPost(context) {
       .first();
 
     if (!userRow) {
-      return withCors(createJsonResponse({ success: false, error: 'User account not found.' }, 404));
+      return jsonRes({ success: false, error: 'User account not found.' }, 404);
     }
 
     if (!isAgent(userRow)) {
-      return withCors(createJsonResponse({ success: false, error: 'Account is not registered as an Agent.' }, 403));
+      return jsonRes({ success: false, error: 'Account is not registered as an Agent.' }, 403);
     }
 
-    // Re-read fresh user balance and bonus summary right before claiming
     const freshUser = await env.DB
       .prepare('SELECT * FROM users WHERE id = ? LIMIT 1')
       .bind(userRow.id)
@@ -243,15 +189,13 @@ export async function onRequestPost(context) {
     const activeUser = freshUser || userRow;
     const summary = await getAgentBonusSummary(env.DB, activeUser);
     if (summary.claimableBonus <= 0) {
-      return withCors(
-        createJsonResponse(
-          {
-            success: false,
-            error: 'No unclaimed 10% sales bonus available yet.',
-            ...summary,
-          },
-          400
-        )
+      return jsonRes(
+        {
+          success: false,
+          error: 'No unclaimed 10% sales bonus available yet.',
+          ...summary,
+        },
+        400
       );
     }
 
@@ -285,22 +229,20 @@ export async function onRequestPost(context) {
         .bind(ledgerId, ledgerUserId, bonusAmount, balanceBefore, balanceAfter, claimId),
     ]);
 
-    return withCors(
-      createJsonResponse({
-        success: true,
-        message: `Claimed ₦${bonusAmount.toLocaleString()} (10% sales bonus).`,
-        bonusClaimed: bonusAmount,
-        newBalance: balanceAfter,
-        balance: balanceAfter,
-        current_balance: balanceAfter,
-        totalCompletedSales: summary.totalCompletedSales,
-        totalBonusEarned: summary.totalBonusEarned,
-        totalBonusClaimed: toMoney(summary.totalBonusClaimed + bonusAmount),
-        claimableBonus: 0,
-      })
-    );
+    return jsonRes({
+      success: true,
+      message: `Claimed ₦${bonusAmount.toLocaleString()} (10% sales bonus).`,
+      bonusClaimed: bonusAmount,
+      newBalance: balanceAfter,
+      balance: balanceAfter,
+      current_balance: balanceAfter,
+      totalCompletedSales: summary.totalCompletedSales,
+      totalBonusEarned: summary.totalBonusEarned,
+      totalBonusClaimed: toMoney(summary.totalBonusClaimed + bonusAmount),
+      claimableBonus: 0,
+    });
   } catch (err) {
-    return withCors(createJsonResponse({ success: false, error: err?.message || 'Failed to claim bonus.' }, 500));
+    return jsonRes({ success: false, error: err?.message || 'Failed to claim bonus.' }, 500);
   }
 }
 
