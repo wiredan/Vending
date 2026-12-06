@@ -141,7 +141,7 @@ export default function VendingTeam() {
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthorizedUser) {
-      navigate('/vending');
+      navigate('/vending', { replace: true });
       return;
     }
     fetchTeamSales();
