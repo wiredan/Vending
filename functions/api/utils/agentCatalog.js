@@ -6,11 +6,45 @@ export const MELEDATA_BASE_URL = 'https://api.meledata.ng/api/v1/developer';
 export const AGENT_PROFIT_MARGIN_RATE = 0.45; // 45% default profit margin for Agents; 0% on airtime
 export const DATA_PROFIT_MARGIN_RATE = AGENT_PROFIT_MARGIN_RATE;
 
+export const DATA_BUNDLE_TYPES_BY_NETWORK = {
+  mtn: ['sme', 'sme2', 'cg', 'gifting', 'hot', 'social'],
+  glo: ['cg', 'sme', 'gifting', 'share'],
+  '9mobile': ['cg', 'sme', 'gifting'],
+  airtel: ['sme', 'cg', 'gifting', 'hot', 'social'],
+};
+
+export const DATA_TYPE_LABELS = {
+  all: 'All Data',
+  data: 'Data Bundle',
+  sme: 'SME',
+  sme2: 'SME2 (Always On)',
+  cg: 'Corporate Gifting (CG)',
+  gifting: 'Gifting',
+  share: 'Data Share',
+  hot: 'Hot Deals',
+  social: 'Social Plans',
+};
+
+export const MELE_DATA_ROUTES = {
+  catalog: '/developer/data/plans',
+  plansAlias: '/developer/plans',
+  purchase: '/developer/data',
+  purchaseAlias: '/developer/data/purchase',
+  airtime: '/developer/topup',
+  airtimeAlias: '/developer/airtime/purchase',
+  status: '/developer/data/status',
+  airtimeStatus: '/developer/airtime/status',
+  transactionStatus: '/developer/transaction/status',
+  wallet: '/developer/user',
+  walletAlias: '/developer/wallet',
+  webhook: '/developer/webhook/config',
+};
+
 const NETWORK_CONFIG = {
-  mtn: { code: 'MTN', numericId: 1 },
-  glo: { code: 'GLO', numericId: 2 },
-  '9mobile': { code: '9MOBILE', numericId: 3 },
-  airtel: { code: 'AIRTEL', numericId: 4 },
+  mtn: { code: 'MTN', numericId: 1, supportedTypes: DATA_BUNDLE_TYPES_BY_NETWORK.mtn },
+  glo: { code: 'GLO', numericId: 2, supportedTypes: DATA_BUNDLE_TYPES_BY_NETWORK.glo },
+  '9mobile': { code: '9MOBILE', numericId: 3, supportedTypes: DATA_BUNDLE_TYPES_BY_NETWORK['9mobile'] },
+  airtel: { code: 'AIRTEL', numericId: 4, supportedTypes: DATA_BUNDLE_TYPES_BY_NETWORK.airtel },
 };
 
 let schemaReadyPromise = null;
@@ -90,11 +124,30 @@ function inferNetworkFromPlan(raw, fallbackNetwork = 'mtn') {
   return resolveMeleNetwork(fallbackNetwork);
 }
 
+function normalizeRequestedType(typeParam) {
+  const raw = String(typeParam ?? 'all').trim().toLowerCase();
+  if (!raw || raw === 'all' || raw === '*' || raw === 'everything') return 'all';
+  if (raw === 'data' || raw === 'bundle' || raw === 'bundles') return 'all';
+  if (raw === 'corporate' || raw === 'corporate_gifting' || raw === 'corporate gifting' || raw === 'cg') {
+    return 'cg';
+  }
+  if (raw === 'sme2' || raw === 'sme 2' || raw === 'always_on' || raw === 'always on') return 'sme2';
+  if (raw === 'sme_data' || raw === 'sme data' || raw === 'sme') return 'sme';
+  if (raw === 'gift' || raw === 'gifting' || raw === 'data_gifting') return 'gifting';
+  if (raw === 'share' || raw === 'data_share' || raw === 'awuf') return 'share';
+  if (raw === 'hot' || raw === 'hot_deals' || raw === 'hot deals') return 'hot';
+  if (raw === 'social' || raw === 'social_plan' || raw === 'social plans') return 'social';
+  return raw;
+}
+
 function classifyPlanChannel(rawType, rawName) {
   const combined = `${rawType || ''} ${rawName || ''}`.toLowerCase();
-  if (combined.includes('corporate') || combined.includes('cg')) return 'cg';
-  if (combined.includes('share')) return 'share';
-  if (combined.includes('sme')) return 'sme';
+  if (/\bsme\s*2\b/.test(combined) || combined.includes('always on')) return 'sme2';
+  if (combined.includes('corporate') || /\bcg\b/.test(combined)) return 'cg';
+  if (combined.includes('share') || combined.includes('awuf')) return 'share';
+  if (/\bhot\b/.test(combined)) return 'hot';
+  if (combined.includes('social')) return 'social';
+  if (/\bsme\b/.test(combined)) return 'sme';
   if (combined.includes('gift')) return 'gifting';
   return 'data';
 }
@@ -144,6 +197,7 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = AGE
   const basePrice = extractLiveBasePrice(raw);
   const fullName = buildPlanDisplayName(raw, productCode);
   const dataType = classifyPlanChannel(raw?.dataType || raw?.type || raw?.plan_type, fullName);
+  const routePath = `${MELEDATA_BASE_URL}${MELE_DATA_ROUTES.purchase}`;
 
   return attachMarginPricing(
     {
@@ -154,7 +208,11 @@ function normalizeMelePlan(raw, index, fallbackNetwork = 'mtn', marginRate = AGE
       network: netInfo.key,
       networkCode: netInfo.code,
       networkId: netInfo.numericId,
+      supportedTypes: netInfo.supportedTypes,
       dataType,
+      channel: dataType,
+      route: routePath,
+      dataTypeLabel: DATA_TYPE_LABELS[dataType] || dataType.toUpperCase(),
       basePrice,
     },
     marginRate
@@ -196,14 +254,14 @@ async function fetchLiveMelePlans(apiKey, marginRate, networkCode = '', fallback
 
   const candidateUrls = networkCode
     ? [
-        `${MELEDATA_BASE_URL}/plans?network=${encodeURIComponent(networkCode)}`,
         `${MELEDATA_BASE_URL}/data/plans?network=${encodeURIComponent(networkCode)}`,
-        `${MELEDATA_BASE_URL}/plans`,
+        `${MELEDATA_BASE_URL}/plans?network=${encodeURIComponent(networkCode)}`,
         `${MELEDATA_BASE_URL}/data/plans`,
+        `${MELEDATA_BASE_URL}/plans`,
       ]
     : [
-        `${MELEDATA_BASE_URL}/plans`,
         `${MELEDATA_BASE_URL}/data/plans`,
+        `${MELEDATA_BASE_URL}/plans`,
       ];
 
   for (const url of candidateUrls) {
@@ -326,24 +384,25 @@ async function readPersistedPlansFromD1(env, networkKey, dataType, marginRate) {
 }
 
 function matchesRequestedChannel(item, requestedType) {
-  const type = String(requestedType || 'all').trim().toLowerCase();
+  const type = normalizeRequestedType(requestedType);
   if (!type || type === 'all' || type === 'data') return true;
   return item.dataType === type;
 }
 
 function filterAndSortForNetwork(plans, networkKey, dataType) {
+  const normalizedType = normalizeRequestedType(dataType);
   const networkPlans = plans
     .filter((item) => item.network === networkKey)
     .sort((a, b) => a.retailPrice - b.retailPrice);
 
-  const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, dataType));
-  const isBroadQuery = !dataType || dataType === 'all' || dataType === 'data';
+  const channelFiltered = networkPlans.filter((item) => matchesRequestedChannel(item, normalizedType));
+  const isBroadQuery = !normalizedType || normalizedType === 'all' || normalizedType === 'data';
   return channelFiltered.length > 0 ? channelFiltered : isBroadQuery ? networkPlans : [];
 }
 
 export async function getAgentCatalogPackages(networkParam, typeParam, env) {
   const netInfo = resolveMeleNetwork(networkParam);
-  const dataType = String(typeParam || 'all').trim().toLowerCase();
+  const dataType = normalizeRequestedType(typeParam);
   const marginRate = resolveProfitMarginRate(env);
   const cacheKey = `agent::${netInfo.key}::${dataType}::${marginRate}`;
 
