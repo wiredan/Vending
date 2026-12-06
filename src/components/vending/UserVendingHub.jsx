@@ -267,12 +267,6 @@ export default function UserVendingHub() {
     const canSeeTeamLink = isAdminUser || isAgentAccount(user);
 
     useEffect(() => {
-        if (!authLoading && isAgentAccount(user)) {
-            navigate('/agent-vending', { replace: true });
-        }
-    }, [authLoading, user, navigate]);
-
-    useEffect(() => {
         const onThemeSync = (event) => {
             setTheme(normalizeTheme(event?.detail?.theme ?? readSavedTheme()));
         };
@@ -605,10 +599,6 @@ export default function UserVendingHub() {
 
     const executePurchaseFlow = async (e, overridePhone) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (isAgentAccount(user)) {
-            navigate('/agent-vending', { replace: true });
-            return;
-        }
         const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
         const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
 
@@ -660,10 +650,6 @@ export default function UserVendingHub() {
 
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (isAgentAccount(user)) {
-            navigate('/agent-vending', { replace: true });
-            return;
-        }
         const previewPhone = String(recipientPhone || user?.phone || '').trim();
         if (activeTab !== 'voucher' && !previewPhone) return alert('Enter recipient phone.');
         setConfirmPhoneValue(previewPhone);
@@ -672,10 +658,6 @@ export default function UserVendingHub() {
     };
 
     const handleConfirmPhoneAndProceed = async () => {
-        if (isAgentAccount(user)) {
-            navigate('/agent-vending', { replace: true });
-            return;
-        }
         const cleanedPhone = String(confirmPhoneValue || '').trim();
         if (activeTab !== 'voucher' && !cleanedPhone) return alert('Enter recipient phone.');
         setRecipientPhone(cleanedPhone);
