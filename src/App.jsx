@@ -20,7 +20,6 @@ import Navbar, { readSavedTheme, writeSavedTheme } from './components/Navbar';
 import AuthPage from './pages/AuthPage';
 import UserVendingHub from './components/vending/UserVendingHub';
 import VendingTeam from './pages/VendingTeam';
-import AgentVending from './pages/AgentVending';
 
 function GlobalCompanyBanner({
   brandName = 'DATAPURCHASE.UK',
@@ -323,14 +322,6 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <VendingTeam />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/agent-vending"
-            element={
-              <ProtectedRoute>
-                <AgentVending />
               </ProtectedRoute>
             }
           />
