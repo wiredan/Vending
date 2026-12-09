@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiSmartphone, FiZap, FiLayers, FiArrowLeft, FiAward, FiShield, FiGlobe, FiCheckCircle, FiGift } from 'react-icons/fi';
+import { FiZap, FiLayers, FiAward, FiShield, FiGlobe, FiCheckCircle, FiGift, FiSmartphone } from 'react-icons/fi';
 import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
@@ -12,42 +12,42 @@ const NETWORKS = [
     {
         id: 'mtn',
         name: 'MTN',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
-        border: 'border-[#F0B90B]',
+        color: 'bg-sky-700 text-white border-sky-700',
+        border: 'border-sky-700',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
+            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
+            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
         ]
     },
     {
         id: 'glo',
         name: 'GLO',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
-        border: 'border-[#F0B90B]',
+        color: 'bg-sky-700 text-white border-sky-700',
+        border: 'border-sky-700',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
         ]
     },
     {
         id: 'airtel',
         name: 'Airtel',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
-        border: 'border-[#F0B90B]',
+        color: 'bg-sky-700 text-white border-sky-700',
+        border: 'border-sky-700',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
         ]
     },
     {
         id: '9mobile',
         name: '9mobile',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
-        border: 'border-[#F0B90B]',
+        color: 'bg-sky-700 text-white border-sky-700',
+        border: 'border-sky-700',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
         ]
     }
 ];
@@ -198,18 +198,18 @@ async function fetchNetworkPackages(network, dataType, memoryCache) {
 function buildUiTheme(isBrown) {
     return {
         bg: isBrown
-            ? 'bg-[#16130F] text-[#EAECEF] border border-[#2E261E]'
-            : 'bg-[#0B0E11] text-[#EAECEF] border border-[#2B3139]',
-        border: isBrown ? 'border-[#2E261E]' : 'border-[#2B3139]',
+            ? 'bg-sky-50 text-slate-900 border border-sky-200'
+            : 'bg-sky-50/90 text-slate-900 border border-sky-200',
+        border: isBrown ? 'border-sky-200' : 'border-sky-200',
         card: isBrown
-            ? 'bg-[#1E1A14] border-[#2E261E]'
-            : 'bg-[#181A20] border-[#2B3139]',
-        inner: isBrown ? 'bg-[#26211A] border-[#382F24]' : 'bg-[#1E2329] border-[#2B3139]',
-        sub: isBrown ? 'text-[#A89B8C]' : 'text-[#848E9C]',
+            ? 'bg-white border-sky-200 shadow-2xs'
+            : 'bg-white border-sky-200 shadow-2xs',
+        inner: isBrown ? 'bg-sky-100/70 border-sky-200' : 'bg-sky-100/60 border-sky-200',
+        sub: isBrown ? 'text-slate-700' : 'text-slate-600',
         input: isBrown
-            ? 'bg-[#16130F] border-[#382F24] text-[#EAECEF] focus:border-[#F0B90B] focus:ring-1 focus:ring-[#F0B90B]'
-            : 'bg-[#0B0E11] border-[#2B3139] text-[#EAECEF] focus:border-[#F0B90B] focus:ring-1 focus:ring-[#F0B90B]',
-        tab: isBrown ? 'bg-[#16130F] border-[#2E261E]' : 'bg-[#1E2329] border-[#2B3139]'
+            ? 'bg-white border-sky-300 text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20'
+            : 'bg-white border-sky-300 text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20',
+        tab: isBrown ? 'bg-sky-100/80 border-sky-200' : 'bg-sky-100/80 border-sky-200'
     };
 }
 
@@ -232,10 +232,9 @@ export default function UserVendingHub() {
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
     const [isBooting, setIsBooting] = useState(false);
-    const [activeTab, setActiveTab] = useState(() => vendingCache.get('tab', 'data', rawUserId));
+    const [activeTab, setActiveTab] = useState('data');
     const [selectedNetwork, setSelectedNetwork] = useState(() => vendingCache.get('network', 'mtn', rawUserId));
     const [selectedDataType, setSelectedDataType] = useState(() => vendingCache.get('datatype', 'gifting', rawUserId));
-    const [voucherType, setVoucherType] = useState(() => vendingCache.get('vouchertype', 'airtime', rawUserId));
     const [theme, setTheme] = useState(() => resolveInitialHubTheme(rawUserId));
     const [walletBalance, setWalletBalance] = useState(() => {
         if (user?.balance !== undefined && Number.isFinite(Number(user.balance))) return Number(user.balance);
@@ -246,16 +245,12 @@ export default function UserVendingHub() {
     const [showModal, setShowModal] = useState(false);
     const [idType, setIdType] = useState('standard');
     const [selectedPackage, setSelectedPackage] = useState('');
-    const [selectedVoucherPackage, setSelectedVoucherPackage] = useState('');
-    const [voucherQuantity, setVoucherQuantity] = useState(1);
-    const [airtimeAmount, setAirtimeAmount] = useState('');
     const [recipientPhone, setRecipientPhone] = useState('');
     const [pendingPurchaseEvent, setPendingPurchaseEvent] = useState(null);
     const [confirmPhoneValue, setConfirmPhoneValue] = useState('');
     const [isEditingConfirmPhone, setIsEditingConfirmPhone] = useState(false);
     const [vendingStatus, setVendingStatus] = useState('');
-    const [voucherReceipt, setVoucherReceipt] = useState(null);
-    const [voucherListReceipts, setVoucherListReceipts] = useState([]);
+    const [lastSuccessMeta, setLastSuccessMeta] = useState(null);
     const [bonusInfo, setBonusInfo] = useState({
         bonusRatePercent: 10,
         totalCompletedSales: 0,
@@ -274,6 +269,10 @@ export default function UserVendingHub() {
         Number(user?.is_admin) === 1;
     const isAgent = isAgentAccount(user);
     const canSeeTeamLink = isAdminUser || isAgent;
+
+    useEffect(() => {
+        setActiveTab('data');
+    }, [activeTab]);
 
     useEffect(() => {
         const onThemeSync = (event) => {
@@ -300,10 +299,6 @@ export default function UserVendingHub() {
         if (Number.isFinite(userBal) && userBal >= 0) setWalletBalance(userBal);
         else if (Number.isFinite(cachedBal)) setWalletBalance(cachedBal);
     }, [rawUserId, user]);
-
-    useEffect(() => {
-        if (activeTab === 'airtime') setSelectedPackage('');
-    }, [activeTab]);
 
     const apiHeaders = useCallback((withJson = false) => {
         const token = authToken || localStorage.getItem('agritrade_token') || localStorage.getItem('token') || '';
@@ -366,12 +361,15 @@ export default function UserVendingHub() {
                     totalBonusClaimed: Number(data.totalBonusClaimed ?? bonusInfo.totalBonusClaimed),
                     claimableBonus: Number(data.claimableBonus ?? 0),
                 });
+                setLastSuccessMeta(null);
                 setVendingStatus(`✅ Success: ${data.message || 'Claimed 10% agent sales bonus.'}`);
                 fetchWalletAndAccount();
             } else {
+                setLastSuccessMeta(null);
                 setVendingStatus(`❌ Failed: ${data?.error || 'Could not claim 10% sales bonus.'}`);
             }
         } catch {
+            setLastSuccessMeta(null);
             setVendingStatus('❌ Network error claiming 10% sales bonus.');
         } finally {
             setClaimingBonus(false);
@@ -551,12 +549,11 @@ export default function UserVendingHub() {
     }, [authLoading, user, runLiveWalletSync]);
 
     useEffect(() => {
-        vendingCache.set('tab', activeTab, rawUserId);
+        vendingCache.set('tab', 'data', rawUserId);
         vendingCache.set('network', selectedNetwork, rawUserId);
         vendingCache.set('datatype', selectedDataType, rawUserId);
-        vendingCache.set('vouchertype', voucherType, rawUserId);
         vendingCache.set('theme', theme, rawUserId);
-    }, [activeTab, selectedNetwork, selectedDataType, voucherType, theme, rawUserId]);
+    }, [selectedNetwork, selectedDataType, theme, rawUserId]);
 
     useEffect(() => {
         const net = NETWORKS.find(n => n.id === selectedNetwork);
@@ -609,67 +606,22 @@ export default function UserVendingHub() {
     };
 
     const buildPurchasePayload = (effectivePhone, uid) => {
-        const pkg = activeTab === 'data'
-            ? packages.find(p => p.productCode === selectedPackage || p.name === selectedPackage)
-            : null;
-        const isVoucherTab = activeTab === 'voucher';
-
-        if (activeTab === 'data') {
-            const retail = Number.isFinite(Number(pkg?.retailPrice)) && Number(pkg?.retailPrice) > 0 ? Number(pkg.retailPrice) : undefined;
-            return {
-                isVoucherTab,
-                payload: {
-                    type: 'data',
-                    network: selectedNetwork,
-                    productCode: pkg?.productCode || selectedPackage,
-                    planName: pkg?.name || '',
-                    amount: Number(pkg?.retailPrice ?? 0),
-                    retailPrice: retail,
-                    phone: effectivePhone || user?.phone || '08030000000',
-                    userId: uid,
-                    isVoucher: false,
-                    quantity: voucherQuantity,
-                    dataType: pkg?.dataType || selectedDataType
-                }
-            };
-        }
-
-        if (activeTab === 'airtime') {
-            const amt = Number(airtimeAmount);
-            return {
-                isVoucherTab,
-                payload: {
-                    type: 'airtime',
-                    network: selectedNetwork,
-                    productCode: '',
-                    planName: '',
-                    amount: amt,
-                    retailPrice: amt,
-                    phone: effectivePhone || user?.phone || '08030000000',
-                    userId: uid,
-                    isVoucher: false,
-                    quantity: voucherQuantity,
-                    dataType: 'airtime'
-                }
-            };
-        }
-
-        const pCode = selectedVoucherPackage && selectedVoucherPackage !== 'custom' ? selectedVoucherPackage : '';
-        const amt = pCode ? Number(pCode.split('-')[1] || 100) : Number(airtimeAmount);
+        const pkg = packages.find(p => p.productCode === selectedPackage || p.name === selectedPackage);
+        const retail = Number.isFinite(Number(pkg?.retailPrice)) && Number(pkg?.retailPrice) > 0 ? Number(pkg.retailPrice) : undefined;
         return {
-            isVoucherTab,
+            isVoucherTab: false,
             payload: {
-                type: 'airtime',
+                type: 'data',
                 network: selectedNetwork,
-                productCode: pCode,
-                planName: '',
-                amount: amt,
-                retailPrice: amt,
+                productCode: pkg?.productCode || selectedPackage,
+                planName: pkg?.name || '',
+                amount: Number(pkg?.retailPrice ?? 0),
+                retailPrice: retail,
                 phone: effectivePhone || user?.phone || '08030000000',
                 userId: uid,
-                isVoucher: true,
-                quantity: voucherQuantity,
-                dataType: 'airtime'
+                isVoucher: false,
+                quantity: 1,
+                dataType: pkg?.dataType || selectedDataType
             }
         };
     };
@@ -679,16 +631,13 @@ export default function UserVendingHub() {
         const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
         const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
 
-        if (activeTab === 'data' && !routeStatus.available) return alert(routeStatus.reason || 'Not available');
-        if (activeTab === 'data' && !selectedPackage) return alert('Select data package.');
-        if (activeTab === 'airtime' && Number(airtimeAmount || 0) < 50) return alert('Min airtime is ₦50.');
-        if (activeTab === 'voucher' && !selectedVoucherPackage && Number(airtimeAmount || 0) < 100) return alert('Select a voucher denomination or enter a valid amount.');
-        if (activeTab !== 'voucher' && !effectivePhone) return alert('Enter recipient phone.');
+        if (!routeStatus.available) return alert(routeStatus.reason || 'Not available');
+        if (!selectedPackage) return alert('Select data package.');
+        if (!effectivePhone) return alert('Enter recipient phone.');
 
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        setLastSuccessMeta(null);
         setVendingStatus('Processing transaction with fulfillment gateway...');
-        setVoucherReceipt(null);
-        setVoucherListReceipts([]);
 
         const { payload } = buildPurchasePayload(effectivePhone, uid);
 
@@ -702,12 +651,16 @@ export default function UserVendingHub() {
 
             if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
                 const targetPhone = effectivePhone || user?.phone;
-                const fallbackMsg = activeTab === 'airtime'
-                    ? `Airtime Top-up of ₦${payload.amount?.toLocaleString()} to ${targetPhone} was completed successfully.`
-                    : activeTab === 'data'
-                        ? `Data bundle subscription successfully delivered to ${targetPhone}.`
-                        : `Successfully generated ${voucherQuantity} Airtime E-PIN Voucher Slip(s)!`;
+                const fallbackMsg = `Data bundle subscription successfully delivered to ${targetPhone}.`;
                 setVendingStatus(`✅ Success: ${hideVendor(result.message) || fallbackMsg}`);
+                setLastSuccessMeta({
+                    network: String(selectedNetwork || '').toUpperCase(),
+                    channel: String(payload.dataType || selectedDataType || 'data').toUpperCase(),
+                    planName: payload.planName || payload.productCode || 'Data Bundle',
+                    phone: targetPhone,
+                    amount: payload.amount,
+                    reference: result.reference || result.txRef || result.id || ''
+                });
 
                 if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
                     const nextBal = Number(result.newBalance);
@@ -716,12 +669,12 @@ export default function UserVendingHub() {
                 }
                 fetchWalletAndAccount();
                 fetchAgentBonus();
-                if (result.vouchers) setVoucherListReceipts(result.vouchers);
-                else if (result.voucher) setVoucherReceipt(result.voucher);
             } else {
+                setLastSuccessMeta(null);
                 setVendingStatus(`❌ Failed: ${hideVendor(result.error || result.message) || 'Transaction could not be completed.'}`);
             }
         } catch {
+            setLastSuccessMeta(null);
             setVendingStatus('❌ Network error communicating with fulfillment node.');
         }
     };
@@ -729,7 +682,7 @@ export default function UserVendingHub() {
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
         const previewPhone = String(recipientPhone || user?.phone || '').trim();
-        if (activeTab !== 'voucher' && !previewPhone) return alert('Enter recipient phone.');
+        if (!previewPhone) return alert('Enter recipient phone.');
         setConfirmPhoneValue(previewPhone);
         setIsEditingConfirmPhone(false);
         setPendingPurchaseEvent(e || { preventDefault: () => {} });
@@ -737,7 +690,7 @@ export default function UserVendingHub() {
 
     const handleConfirmPhoneAndProceed = async () => {
         const cleanedPhone = String(confirmPhoneValue || '').trim();
-        if (activeTab !== 'voucher' && !cleanedPhone) return alert('Enter recipient phone.');
+        if (!cleanedPhone) return alert('Enter recipient phone.');
         setRecipientPhone(cleanedPhone);
         const ev = pendingPurchaseEvent;
         setPendingPurchaseEvent(null);
@@ -751,10 +704,6 @@ export default function UserVendingHub() {
     };
 
     const filteredPackages = useMemo(() => sanitizePackageList(packages), [packages]);
-    const voucherDenominations = useMemo(
-        () => [100, 200, 500, 1000].map(amt => ({ productCode: `${selectedNetwork}-${amt}`, name: `${selectedNetwork.toUpperCase()} ₦${amt} PIN` })),
-        [selectedNetwork]
-    );
     const currentNet = useMemo(() => NETWORKS.find(n => n.id === selectedNetwork) || NETWORKS[0], [selectedNetwork]);
     const currentRouteStatus = useMemo(() => getNetworkRouteStatus(selectedNetwork, selectedDataType), [selectedNetwork, selectedDataType]);
     const isBrown = theme === 'brown';
@@ -763,10 +712,10 @@ export default function UserVendingHub() {
 
     if (isBooting) {
         return (
-            <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center rounded-xl ${ui.bg}`}>
+            <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center rounded-2xl ${ui.bg}`}>
                 <div className="text-center space-y-3">
-                    <div className="w-9 h-9 border-2 border-[#F0B90B] border-t-transparent rounded-full animate-spin mx-auto" />
-                    <p className={`text-xs font-semibold uppercase tracking-wider ${ui.sub}`}>Syncing Secure Vending Node...</p>
+                    <div className="w-9 h-9 border-3 border-sky-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Secure Data Node...</p>
                 </div>
             </div>
         );
@@ -775,35 +724,15 @@ export default function UserVendingHub() {
     const isOk = vendingStatus.startsWith('✅');
 
     return (
-        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-xl ${ui.bg}`}>
-            {/* Binance-style Top Terminal Header */}
-            <header className={`mb-6 pb-5 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                    <button
-                        type="button"
-                        onClick={() => navigate(-1)}
-                        className={`p-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors hover:border-[#F0B90B] hover:text-[#F0B90B] ${ui.inner} text-[#EAECEF]`}
-                    >
-                        <FiArrowLeft size={15} />
-                        <span className="hidden sm:inline">Back</span>
-                    </button>
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[#EAECEF] flex items-center gap-2">
-                                <span className="p-1.5 rounded-lg bg-[#F0B90B]/15 border border-[#F0B90B]/40 text-[#F0B90B]">
-                                    <FiSmartphone size={17} />
-                                </span>
-                                Universal Vending &amp; Voucher Hub
-                            </h1>
-                            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded bg-[#0ECB81]/15 text-[#0ECB81] border border-[#0ECB81]/30">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#0ECB81]" />
-                                Instant Fulfillment
-                            </span>
-                        </div>
-                        <p className={`text-xs sm:text-sm mt-1 leading-relaxed ${ui.sub}`}>
-                            Multi-network airtime, SME/Gifting data bundles, and instant E-PIN voucher fulfillment.
-                        </p>
-                    </div>
+        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
+            <header className={`mb-5 pb-4 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-sky-700 text-white">
+                        <FiCheckCircle size={13} /> Instant Data Fulfillment
+                    </span>
+                    <span className={`text-xs font-semibold ${ui.sub}`}>
+                        Multi-network mobile data bundles • Automated delivery
+                    </span>
                 </div>
 
                 {canSeeTeamLink && (
@@ -811,7 +740,7 @@ export default function UserVendingHub() {
                         <button
                             type="button"
                             onClick={() => navigate('/vending-team')}
-                            className="px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider bg-[#F0B90B] text-[#0B0E11] hover:bg-[#F8D12F] transition-colors cursor-pointer"
+                            className="px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider bg-sky-700 text-white hover:bg-sky-800 transition-colors cursor-pointer"
                         >
                             Vending Team
                         </button>
@@ -820,17 +749,17 @@ export default function UserVendingHub() {
             </header>
 
             {isAgent && (
-                <div className={`mb-5 px-4 py-3.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${ui.card}`}>
+                <div className={`mb-5 px-4 py-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${ui.card}`}>
                     <div className="flex items-start sm:items-center gap-3">
-                        <span className="p-2 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30 shrink-0">
+                        <span className="p-2 rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shrink-0">
                             <FiGift size={16} />
                         </span>
                         <div className="text-xs">
-                            <div className="font-bold uppercase tracking-wider text-[#F0B90B]">
+                            <div className="font-extrabold uppercase tracking-wider text-sky-800">
                                 10% Agent Sales Bonus
                             </div>
                             <p className={`${ui.sub} mt-0.5 font-mono text-[11px]`}>
-                                Claimable: <strong className="text-[#0ECB81]">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                Claimable: <strong className="text-slate-900">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                                 {' • '}Earned: ₦{Number(bonusInfo.totalBonusEarned || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 {' • '}Claimed: ₦{Number(bonusInfo.totalBonusClaimed || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </p>
@@ -840,10 +769,10 @@ export default function UserVendingHub() {
                         type="button"
                         onClick={handleClaimAgentBonus}
                         disabled={claimingBonus || Number(bonusInfo.claimableBonus || 0) <= 0}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors shrink-0 ${
+                        className={`px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors shrink-0 ${
                             Number(bonusInfo.claimableBonus || 0) > 0 && !claimingBonus
-                                ? 'bg-[#F0B90B] hover:bg-[#F8D12F] text-[#0B0E11] cursor-pointer'
-                                : 'bg-[#2B3139] text-[#5E6673] cursor-not-allowed'
+                                ? 'bg-sky-700 hover:bg-sky-800 text-white cursor-pointer'
+                                : 'bg-sky-100 text-slate-400 cursor-not-allowed border border-sky-200'
                         }`}
                     >
                         {claimingBonus
@@ -855,35 +784,33 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {/* Terminal Market Bar */}
-            <div className={`mb-5 px-4 py-2.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${ui.card}`}>
+            <div className={`mb-5 px-4 py-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${ui.card}`}>
                 <div className="flex items-center gap-2.5 flex-wrap text-xs">
-                    <span className="font-bold uppercase tracking-wider text-[#F0B90B]">
+                    <span className="font-black uppercase tracking-wider text-sky-800">
                         DATAPURCHASE.UK
                     </span>
-                    <span className={ui.sub}>&bull;</span>
-                    <span className={`font-medium ${ui.sub}`}>
+                    <span className="text-sky-400">&bull;</span>
+                    <span className="font-semibold text-slate-700">
                         Smart. Secure. Seamless. Instant Connectivity
                     </span>
                 </div>
-                <div className="flex items-center gap-3 text-[11px] font-semibold">
-                    <span className="inline-flex items-center gap-1 text-[#0ECB81]">
+                <div className="flex items-center gap-3 text-[11px] font-bold">
+                    <span className="inline-flex items-center gap-1 text-emerald-700">
                         <FiCheckCircle size={12} /> Automated Settlement
                     </span>
                     <a
                         href="https://datapurchase.uk"
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[#F0B90B] hover:text-[#F8D12F] underline underline-offset-2"
+                        className="inline-flex items-center gap-1 text-sky-700 hover:text-sky-900 underline underline-offset-2"
                     >
                         <FiGlobe size={12} /> datapurchase.uk
                     </a>
                 </div>
             </div>
 
-            {/* Network & Channel Selector */}
             <div className="space-y-3 mb-5">
-                <div className={`p-1 rounded-lg border flex items-center gap-1 overflow-x-auto no-scrollbar ${ui.tab}`}>
+                <div className={`p-1.5 rounded-xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${ui.tab}`}>
                     {NETWORKS.map((n) => {
                         const isSelected = selectedNetwork === n.id;
                         return (
@@ -891,23 +818,23 @@ export default function UserVendingHub() {
                                 key={n.id}
                                 type="button"
                                 onClick={() => setSelectedNetwork(n.id)}
-                                className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-md text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-colors whitespace-nowrap shrink-0 ${
+                                className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-lg text-xs font-extrabold uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-colors whitespace-nowrap shrink-0 ${
                                     isSelected
                                         ? `${n.color} ${n.border}`
-                                        : `bg-transparent text-[#848E9C] border-transparent hover:text-[#EAECEF] hover:bg-[#2B3139]/60`
+                                        : 'bg-white text-slate-800 border-sky-200 hover:bg-sky-50'
                                 }`}
                             >
-                                <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-[#0B0E11]' : 'bg-[#848E9C]'}`} />
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : 'bg-sky-600'}`} />
                                 {n.name}
                             </button>
                         );
                     })}
                 </div>
 
-                {activeTab === 'data' && currentNet.types && (
-                    <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-lg border ${ui.card}`}>
+                {currentNet.types && (
+                    <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-xl border ${ui.card}`}>
                         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
-                            <span className="text-[11px] font-bold uppercase tracking-widest text-[#F0B90B] flex items-center gap-1.5 shrink-0 pr-1">
+                            <span className="text-[11px] font-extrabold uppercase tracking-widest text-sky-800 flex items-center gap-1.5 shrink-0 pr-1">
                                 <FiLayers size={13} /> Channel:
                             </span>
                             {currentNet.types.map((t) => {
@@ -918,17 +845,17 @@ export default function UserVendingHub() {
                                         key={t.id}
                                         type="button"
                                         onClick={() => setSelectedDataType(t.id)}
-                                        className={`px-3.5 py-1.5 rounded text-[11px] font-bold uppercase tracking-wider cursor-pointer border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                                        className={`px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                                             isActive
-                                                ? (t.activeClass || 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]')
+                                                ? (t.activeClass || 'bg-sky-700 text-white border-sky-700')
                                                 : isRouteAvail
-                                                    ? `${ui.inner} text-[#EAECEF] hover:border-[#F0B90B]/60`
-                                                    : 'bg-[#121418] text-[#5E6673] border-[#2B3139]'
+                                                    ? 'bg-sky-50 text-slate-800 border-sky-200 hover:bg-sky-100'
+                                                    : 'bg-slate-100 text-slate-400 border-slate-200'
                                         }`}
                                     >
                                         <span>{t.label}</span>
                                         {!isRouteAvail && (
-                                            <span className="text-[9px] font-semibold normal-case px-1.5 py-0.5 rounded bg-[#2B3139] text-[#848E9C]">
+                                            <span className="text-[9px] font-bold normal-case px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
                                                 {t.reason || 'Not available'}
                                             </span>
                                         )}
@@ -940,9 +867,9 @@ export default function UserVendingHub() {
                 )}
             </div>
 
-            {activeTab === 'data' && !currentRouteStatus.available && (
-                <div className={`mb-5 px-4 py-3 rounded-lg border border-[#F0B90B]/40 bg-[#F0B90B]/10 text-xs font-medium text-[#F0B90B] flex items-center gap-2.5`}>
-                    <FiShield className="text-[#F0B90B] shrink-0" size={15} />
+            {!currentRouteStatus.available && (
+                <div className="mb-5 px-4 py-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-950 flex items-center gap-2.5">
+                    <FiShield className="text-amber-700 shrink-0" size={15} />
                     <span>
                         <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
                         {currentRouteStatus.reason || 'Not available'}
@@ -950,40 +877,86 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {/* Binance-style Transaction Status / Success Banner */}
-            {vendingStatus && (
-                <div className={`mb-5 p-4 sm:p-5 rounded-lg border flex items-start gap-3.5 transition-all ${
+            {vendingStatus && isOk && lastSuccessMeta ? (
+                <div className="mb-5 p-4 sm:p-5 rounded-xl bg-[#0B0E11] border border-[#2B3139] text-[#EAECEF] shadow-lg">
+                    <div className="flex items-start justify-between gap-3 border-b border-[#2B3139] pb-3">
+                        <div className="flex items-center gap-3">
+                            <span className="p-2.5 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/40">
+                                <FiAward size={18} />
+                            </span>
+                            <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-[#0ECB81]/15 text-[#0ECB81]">
+                                        Order Filled • Instant
+                                    </span>
+                                    <span className="text-[11px] font-mono font-bold text-[#F0B90B]">
+                                        {lastSuccessMeta.network} • {lastSuccessMeta.channel}
+                                    </span>
+                                </div>
+                                <h4 className="text-sm sm:text-base font-bold text-white mt-1">
+                                    Data Purchase Completed
+                                </h4>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => { setVendingStatus(''); setLastSuccessMeta(null); }}
+                            className="text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-[#848E9C] hover:bg-[#1E2329] hover:text-white"
+                            title="Dismiss"
+                        >
+                            ✕
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
+                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
+                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Bundle</div>
+                            <div className="font-bold text-white mt-0.5 truncate">{lastSuccessMeta.planName}</div>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
+                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Recipient</div>
+                            <div className="font-mono font-bold text-[#F0B90B] mt-0.5">{lastSuccessMeta.phone}</div>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
+                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Amount</div>
+                            <div className="font-mono font-bold text-[#0ECB81] mt-0.5">
+                                {Number(lastSuccessMeta.amount || 0) > 0 ? `₦${Number(lastSuccessMeta.amount).toLocaleString()}` : 'Settled'}
+                            </div>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
+                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Status</div>
+                            <div className="font-bold text-[#0ECB81] mt-0.5">Completed</div>
+                        </div>
+                    </div>
+
+                    <p className="text-xs text-[#848E9C] mt-3 leading-relaxed">
+                        {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
+                    </p>
+                </div>
+            ) : vendingStatus && (
+                <div className={`mb-5 p-4 rounded-xl border flex items-start gap-3 ${
                     isOk
-                        ? 'bg-[#181A20] border-[#0ECB81]/50'
-                        : 'bg-[#181A20] border-[#F0B90B]/50'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                        : 'bg-amber-50 border-amber-300 text-amber-950'
                 }`}>
-                    <div className={`p-2.5 rounded-lg shrink-0 ${
-                        isOk ? 'bg-[#0ECB81]/15 text-[#0ECB81] border border-[#0ECB81]/30' : 'bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30'
-                    }`}>
-                        {isOk ? <FiAward size={18} /> : <FiZap size={18} />}
+                    <div className={`p-2 rounded-lg shrink-0 ${isOk ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}`}>
+                        {isOk ? <FiAward size={16} /> : <FiZap size={16} />}
                     </div>
                     <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded ${
-                                isOk ? 'bg-[#0ECB81]/15 text-[#0ECB81]' : 'bg-[#F0B90B]/15 text-[#F0B90B]'
-                            }`}>
-                                {isOk ? 'Order Filled • Instant' : 'System Notice'}
-                            </span>
-                            <span className="text-[11px] font-mono text-[#848E9C] uppercase">
-                                {selectedNetwork} • {activeTab}
-                            </span>
-                        </div>
-                        <h4 className={`text-sm font-bold mt-1.5 ${isOk ? 'text-[#0ECB81]' : 'text-[#F0B90B]'}`}>
+                        <span className="text-[10px] font-extrabold uppercase tracking-widest">
+                            {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
+                        </span>
+                        <h4 className="text-sm font-bold mt-0.5">
                             {isOk ? 'Transaction Completed Successfully' : 'Notice Alert'}
                         </h4>
-                        <p className="text-xs mt-1 leading-relaxed break-words text-[#EAECEF]">
+                        <p className="text-xs mt-1 leading-relaxed break-words">
                             {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
                         </p>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-[#848E9C] hover:bg-[#2B3139] hover:text-[#EAECEF]"
+                        className="text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-slate-600 hover:bg-white/80 hover:text-slate-900"
                         title="Dismiss"
                     >
                         ✕
@@ -991,7 +964,6 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {/* Main 12-Column Trading Terminal Layout */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 <div className="lg:col-span-4">
                     <VendingWalletCard
@@ -1011,43 +983,42 @@ export default function UserVendingHub() {
                         textSub={ui.sub}
                         inputBg={ui.input}
                         tabContainerBg={ui.tab}
-                        activeTab={activeTab}
-                        setActiveTab={setActiveTab}
-                        canPrintVouchers={true}
+                        activeTab="data"
+                        setActiveTab={() => setActiveTab('data')}
+                        canPrintVouchers={false}
                         selectedNetwork={selectedNetwork}
                         selectedPackage={selectedPackage}
                         setSelectedPackage={setSelectedPackage}
                         loadingCatalog={loadingCatalog}
                         filteredPackages={filteredPackages}
-                        airtimeAmount={airtimeAmount}
-                        setAirtimeAmount={setAirtimeAmount}
-                        voucherType={voucherType}
-                        setVoucherType={setVoucherType}
-                        setSelectedVoucherPackage={setSelectedVoucherPackage}
-                        selectedVoucherPackage={selectedVoucherPackage}
-                        voucherDenominations={voucherDenominations}
-                        voucherQuantity={voucherQuantity}
-                        setVoucherQuantity={setVoucherQuantity}
+                        airtimeAmount=""
+                        setAirtimeAmount={() => {}}
+                        voucherType="data"
+                        setVoucherType={() => {}}
+                        setSelectedVoucherPackage={() => {}}
+                        selectedVoucherPackage=""
+                        voucherDenominations={[]}
+                        voucherQuantity={1}
+                        setVoucherQuantity={() => {}}
                         recipientPhone={recipientPhone}
                         setRecipientPhone={setRecipientPhone}
                         handlePurchase={handlePurchase}
                         vendingStatus={vendingStatus}
-                        voucherListReceipts={voucherListReceipts}
-                        voucherReceipt={voucherReceipt}
+                        voucherListReceipts={[]}
+                        voucherReceipt={null}
                     />
                 </div>
             </div>
 
-            {/* Binance-style Confirmation Modal */}
             {pendingPurchaseEvent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
-                    <div className={`w-full max-w-md rounded-xl border p-6 shadow-2xl space-y-5 ${ui.card}`}>
-                        <div className="flex items-start justify-between gap-3 border-b border-[#2B3139] pb-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+                    <div className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl space-y-5 ${ui.card}`}>
+                        <div className="flex items-start justify-between gap-3 border-b border-sky-200 pb-4">
                             <div>
-                                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30">
+                                <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-full bg-sky-100 text-sky-800 border border-sky-200">
                                     <FiSmartphone size={12} /> Confirm Recipient Number
                                 </span>
-                                <h3 className="text-lg font-bold tracking-tight mt-2 text-[#EAECEF]">Verify Number Before Delivery</h3>
+                                <h3 className="text-lg font-black tracking-tight mt-2 text-slate-900">Verify Number Before Delivery</h3>
                                 <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
                                     Check that the recipient phone number below is accurate or edit it before proceeding.
                                 </p>
@@ -1055,22 +1026,22 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
-                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-[#848E9C] hover:bg-[#2B3139] hover:text-[#EAECEF]"
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-slate-500 hover:bg-sky-100 hover:text-slate-900"
                                 title="Cancel"
                             >
                                 ✕
                             </button>
                         </div>
 
-                        <div className={`rounded-lg border p-4 sm:p-5 space-y-3 ${ui.inner}`}>
+                        <div className={`rounded-xl border p-4 sm:p-5 space-y-3 ${ui.inner}`}>
                             <div className="flex items-center justify-between gap-2">
-                                <span className={`text-[10px] font-bold uppercase tracking-widest ${ui.sub}`}>
+                                <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-800">
                                     Recipient Phone ({currentNet.name})
                                 </span>
                                 <button
                                     type="button"
                                     onClick={() => setIsEditingConfirmPhone(prev => !prev)}
-                                    className="text-xs font-bold text-[#F0B90B] hover:text-[#F8D12F] underline underline-offset-4 cursor-pointer"
+                                    className="text-xs font-extrabold text-sky-700 hover:text-sky-900 underline underline-offset-4 cursor-pointer"
                                 >
                                     {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
                                 </button>
@@ -1083,10 +1054,10 @@ export default function UserVendingHub() {
                                     onChange={(e) => setConfirmPhoneValue(e.target.value)}
                                     placeholder="08012345678"
                                     autoFocus
-                                    className={`w-full rounded-lg border px-4 py-3 text-2xl sm:text-3xl font-bold tracking-wider outline-none transition-all ${ui.input}`}
+                                    className={`w-full rounded-xl border px-4 py-3 text-2xl sm:text-3xl font-black tracking-wider outline-none transition-all ${ui.input}`}
                                 />
                             ) : (
-                                <div className="text-2xl sm:text-3xl font-bold font-mono tracking-wider break-all py-1 text-[#EAECEF]">
+                                <div className="text-2xl sm:text-3xl font-black tracking-wider break-all py-1 text-slate-900">
                                     {confirmPhoneValue || '—'}
                                 </div>
                             )}
@@ -1096,14 +1067,14 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
-                                className="w-full py-3 px-4 rounded-lg border border-[#2B3139] bg-[#1E2329] hover:bg-[#2B3139] text-[#EAECEF] text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                                className="w-full py-3 px-4 rounded-xl border border-sky-300 bg-white hover:bg-sky-50 text-slate-800 text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
                             >
                                 Cancel
                             </button>
                             <button
                                 type="button"
                                 onClick={handleConfirmPhoneAndProceed}
-                                className="w-full py-3 px-4 rounded-lg bg-[#F0B90B] hover:bg-[#F8D12F] text-[#0B0E11] text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                                className="w-full py-3 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
                             >
                                 Proceed
                             </button>
