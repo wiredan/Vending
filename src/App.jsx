@@ -2,7 +2,6 @@ import React, { useState, useCallback } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import {
   FiShield,
-  FiUserCheck,
   FiChevronDown,
   FiChevronUp,
   FiGlobe,
@@ -12,7 +11,6 @@ import {
   FiCompass,
   FiTarget,
   FiCode,
-  FiAward,
   FiArrowUpRight,
 } from 'react-icons/fi';
 import { useAuth } from './context/AuthContext';
@@ -23,7 +21,6 @@ import VendingTeam from './pages/VendingTeam';
 
 function GlobalCompanyBanner({
   brandName = 'DATAPURCHASE.UK',
-  developerName = 'Murtala Gada Garatu',
   websiteUrl = 'https://datapurchase.uk',
   websiteLabel = 'datapurchase.uk',
 }) {
@@ -50,13 +47,6 @@ function GlobalCompanyBanner({
             <p className="text-xs sm:text-sm font-medium text-slate-300 tracking-wide">
               Next-Generation Digital Data Marketplace &bull; Smart. Secure. Seamless. Instant Connectivity.
             </p>
-
-            <div className="inline-flex items-center gap-2 pt-1 text-xs sm:text-sm font-bold text-slate-100">
-              <span className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-400/25 text-amber-400">
-                <FiUserCheck size={14} />
-              </span>
-              <span>Developed by {developerName}</span>
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -237,16 +227,6 @@ function GlobalCompanyBanner({
             <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-amber-950/20 border border-amber-500/35 rounded-2xl p-4 sm:p-6">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-amber-400">
-                    <FiAward size={13} /> Official Development Credit
-                  </div>
-                  <p className="text-sm sm:text-base font-black text-white">
-                    Engineered &amp; Developed by {developerName}
-                  </p>
-                  <p className="text-xs text-slate-300">
-                    Founder &amp; Technology Developer &bull; Website Development &bull; Blockchain
-                    Technology &bull; Digital Infrastructure &bull; Software Engineering
-                  </p>
                   <p className="text-xs italic text-slate-400">
                     Building innovative digital solutions for a connected future.
                   </p>
@@ -255,7 +235,6 @@ function GlobalCompanyBanner({
                 <div className="text-xs text-slate-400 sm:text-right space-y-0.5">
                   <p className="font-bold text-slate-200">{brandName} &mdash; Your Connectivity, Our Technology.</p>
                   <p>&copy; 2026 {brandName}. All Rights Reserved.</p>
-                  <p>Developed by {developerName}.</p>
                 </div>
               </div>
             </div>
