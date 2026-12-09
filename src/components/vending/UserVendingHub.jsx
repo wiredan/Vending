@@ -371,7 +371,21 @@ export default function UserVendingHub() {
 
     useEffect(() => {
         if (vendingStatus === 'PROCESSING' || vendingStatus === 'SUCCESS_BANNER') {
-            topBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const scrollToTop = () => {
+                if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+                topBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            };
+            scrollToTop();
+            const rafId = typeof requestAnimationFrame !== 'undefined'
+                ? requestAnimationFrame(scrollToTop)
+                : null;
+            return () => {
+                if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+                    cancelAnimationFrame(rafId);
+                }
+            };
         }
     }, [vendingStatus]);
 
@@ -1077,7 +1091,7 @@ export default function UserVendingHub() {
         return (
             <div className={`max-w-md mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center rounded-2xl ${ui.bg}`}>
                 <div className="text-center space-y-3">
-                    <div className="w-9 h-9 border-3 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <div className="w-9 h-9 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
                     <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Data Node...</p>
                 </div>
             </div>
@@ -1090,17 +1104,17 @@ export default function UserVendingHub() {
     return (
         <div
             ref={topBannerRef}
-            className="scroll-mt-4 max-w-md mx-auto p-3.5 sm:p-4 font-sans bg-slate-50 text-slate-900 rounded-3xl border border-slate-200/90 shadow-sm space-y-4"
+            className="scroll-mt-4 max-w-md mx-auto p-3.5 sm:p-4 font-sans bg-slate-50 text-slate-900 rounded-3xl border border-slate-200 shadow-sm space-y-4"
         >
             {/* Live Waiting Banner with Moving Icon & Purchase Details while locked */}
             {vendingStatus === 'PROCESSING' && (
                 <div
                     role="status"
                     aria-live="polite"
-                    className="px-4 py-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-cyan-50/90 to-sky-100/80 border border-sky-400/90 shadow-md flex items-center justify-between gap-3"
+                    className="px-4 py-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-cyan-50/90 to-sky-100/80 border border-sky-400 shadow-md flex items-center justify-between gap-3"
                 >
                     <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-10 h-10 rounded-xl bg-sky-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                        <span className="w-10 h-10 rounded-xl bg-sky-600 text-white shadow-sm flex items-center justify-center shrink-0">
                             <FiRefreshCw size={18} className="animate-spin" />
                         </span>
                         <div className="min-w-0">
@@ -1137,10 +1151,10 @@ export default function UserVendingHub() {
                 <div
                     role="status"
                     aria-live="polite"
-                    className="px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-emerald-100/90 to-teal-50 border border-emerald-400/80 shadow-md flex items-center justify-between gap-3"
+                    className="px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-emerald-100/90 to-teal-50 border border-emerald-400 shadow-md flex items-center justify-between gap-3"
                 >
                     <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                        <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white shadow-sm flex items-center justify-center shrink-0">
                             <FiCheckCircle size={18} />
                         </span>
                         <div className="min-w-0">
@@ -1327,7 +1341,7 @@ export default function UserVendingHub() {
             )}
 
             {/* SERVICES 4x2 Grid matching screenshot */}
-            <section className="rounded-2xl bg-white border border-slate-200/90 p-4 shadow-sm">
+            <section className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between mb-4">
                     <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
                         SERVICES
@@ -1354,7 +1368,7 @@ export default function UserVendingHub() {
                                 className="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none"
                             >
                                 <span
-                                    className={`w-12 h-12 rounded-full ${svc.circleClass} flex items-center justify-center shadow-xs transition-transform group-hover:scale-105 ${
+                                    className={`w-12 h-12 rounded-full ${svc.circleClass} flex items-center justify-center shadow-sm transition-transform group-hover:scale-105 ${
                                         isActiveData ? 'ring-2 ring-offset-2 ring-blue-500' : ''
                                     }`}
                                 >
@@ -1842,7 +1856,7 @@ export default function UserVendingHub() {
 
             {/* Recipient Confirmation Modal */}
             {pendingPurchaseEvent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
                     <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
                         <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 text-slate-900 flex items-start justify-between gap-3">
                             <div>
@@ -1910,7 +1924,7 @@ export default function UserVendingHub() {
                                     type="button"
                                     onClick={handleConfirmPhoneAndProceed}
                                     disabled={vendingStatus === 'PROCESSING'}
-                                    className="w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-900 text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
+                                    className="w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-900 text-xs font-black uppercase tracking-wider shadow-sm cursor-pointer transition-colors"
                                 >
                                     {vendingStatus === 'PROCESSING' ? 'Processing...' : 'Proceed'}
                                 </button>
