@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import {
   FiShield,
@@ -14,7 +14,7 @@ import {
   FiArrowUpRight,
 } from 'react-icons/fi';
 import { useAuth } from './context/AuthContext';
-import Navbar, { readSavedTheme, writeSavedTheme } from './components/Navbar';
+import Navbar, { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme, writeSavedTheme } from './components/Navbar';
 import AuthPage from './pages/AuthPage';
 import UserVendingHub from './components/vending/UserVendingHub';
 import VendingTeam from './pages/VendingTeam';
@@ -23,217 +23,287 @@ function GlobalCompanyBanner({
   brandName = 'DATAPURCHASE.UK',
   websiteUrl = 'https://datapurchase.uk',
   websiteLabel = 'datapurchase.uk',
+  theme = 'white',
 }) {
   const [expanded, setExpanded] = useState(false);
+  const isBrown = theme === 'brown';
 
   return (
-    <header className="w-full bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white border-b border-amber-500/50 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)]">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-5">
-        {/* Always-Visible Flagship Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="text-xl sm:text-2xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-amber-400 to-yellow-300 bg-clip-text text-transparent">
+    <header
+      className={`w-full border-b transition-colors duration-200 ${
+        isBrown
+          ? 'bg-[#efe5d8] text-[#3b2818] border-[#d6c3ab]'
+          : 'bg-white text-slate-900 border-slate-200 shadow-2xs'
+      }`}
+    >
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
+        {/* Compact Flagship Header Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`text-sm sm:text-base font-black tracking-tight ${
+                  isBrown ? 'text-[#2b1c10]' : 'text-blue-700'
+                }`}
+              >
                 {brandName}
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-extrabold uppercase tracking-wider shadow-2xs">
-                <FiShield size={12} /> Digital Data Marketplace
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                  isBrown
+                    ? 'bg-[#e3d4c0] border-[#c8b090] text-[#4a321f]'
+                    : 'bg-blue-50 border-blue-200 text-blue-700'
+                }`}
+              >
+                <FiShield size={11} /> Digital Data Marketplace
               </span>
-              <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700/80 text-slate-300 text-[11px] font-semibold">
-                Instant Connectivity
+              <span
+                className={`hidden md:inline-flex items-center text-[11px] font-medium ${
+                  isBrown ? 'text-[#6e5239]' : 'text-slate-500'
+                }`}
+              >
+                Smart &bull; Secure &bull; Instant Connectivity
               </span>
             </div>
-
-            <p className="text-xs sm:text-sm font-medium text-slate-300 tracking-wide">
-              Next-Generation Digital Data Marketplace &bull; Smart. Secure. Seamless. Instant Connectivity.
-            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <a
               href={websiteUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900/95 border border-slate-700/90 text-slate-100 hover:border-amber-400/70 hover:bg-slate-800/90 text-xs sm:text-sm font-bold transition-all shadow-2xs"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                isBrown
+                  ? 'bg-[#f5eee6] border-[#cfb99d] text-[#3b2818] hover:bg-[#e7dac8]'
+                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+              }`}
             >
-              <FiGlobe className="text-amber-400 shrink-0" size={15} />
+              <FiGlobe className={isBrown ? 'text-amber-700 shrink-0' : 'text-blue-600 shrink-0'} size={13} />
               <span>{websiteLabel}</span>
-              <FiArrowUpRight className="text-slate-400 shrink-0" size={14} />
+              <FiArrowUpRight className={isBrown ? 'text-[#7c5e42] shrink-0' : 'text-slate-400 shrink-0'} size={13} />
             </a>
 
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
               aria-expanded={expanded}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-400 text-slate-950 hover:from-amber-300 hover:to-amber-400 text-xs sm:text-sm font-black uppercase tracking-wider transition-all shadow-sm cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer shadow-2xs"
             >
               <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
-              {expanded ? <FiChevronUp size={16} /> : <FiChevronDown size={16} />}
+              {expanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
             </button>
           </div>
         </div>
 
         {/* Expandable Full Details Section */}
         {expanded && (
-          <div className="mt-5 pt-5 border-t border-slate-800/90 space-y-5 text-slate-200">
-            <div className="bg-slate-900/85 backdrop-blur-md border border-slate-800/90 rounded-2xl p-4 sm:p-6 space-y-2.5 shadow-inner">
+          <div
+            className={`mt-4 pt-4 border-t space-y-4 ${
+              isBrown ? 'border-[#d6c3ab] text-[#3b2818]' : 'border-slate-200 text-slate-800'
+            }`}
+          >
+            <div
+              className={`border rounded-2xl p-4 sm:p-5 space-y-2 ${
+                isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-400">
+                <span
+                  className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md border ${
+                    isBrown
+                      ? 'bg-amber-500/15 border-amber-600/30 text-amber-900'
+                      : 'bg-blue-50 border-blue-200 text-blue-700'
+                  }`}
+                >
                   1. About {brandName}
                 </span>
-                <span className="text-[11px] font-semibold text-slate-400">
+                <span className={`text-[11px] font-semibold ${isBrown ? 'text-[#6e5239]' : 'text-slate-500'}`}>
                   Digital Services &bull; Data Bundle Marketplace &bull; Blockchain Technology
                 </span>
               </div>
 
-              <h2 className="text-base sm:text-xl font-black text-white tracking-tight">
+              <h2 className="text-base sm:text-lg font-black tracking-tight">
                 Buy Data. Stay Connected. Experience Digital Convenience.
               </h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <p className={`text-xs sm:text-sm leading-relaxed ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                 {brandName} is a modern, technology-driven digital platform designed to make purchasing
                 mobile data bundles simple, fast, reliable, and accessible. Our mission is to transform
                 the digital data purchasing experience through advanced website technology, intelligent
                 automation, secure payment infrastructure, and blockchain-powered innovation—for
                 personal use, family members, businesses, and customers.
               </p>
-              <p className="text-xs font-extrabold uppercase tracking-wider text-amber-400 pt-1">
+              <p className={`text-xs font-extrabold uppercase tracking-wider pt-0.5 ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
                 Fast &bull; Convenient &bull; Reliable &bull; Technology-Driven
               </p>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-amber-400">
-                <FiLayers size={15} />
+            <div className="space-y-2.5">
+              <div
+                className={`flex items-center gap-2 text-xs font-black uppercase tracking-widest ${
+                  isBrown ? 'text-amber-800' : 'text-blue-700'
+                }`}
+              >
+                <FiLayers size={14} />
                 <span>2. Core Platform Features</span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-slate-900/75 border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-4 sm:p-5 space-y-2.5 transition-colors">
-                  <h3 className="text-sm font-black text-white">High-Quality Data Bundle Purchasing</h3>
-                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div
+                  className={`border rounded-2xl p-4 space-y-2 ${
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <h3 className="text-sm font-black">High-Quality Data Bundle Purchasing</h3>
+                  <ul className={`space-y-1.5 text-xs sm:text-sm ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Fast, convenient multi-network data bundle purchases across flexible plans</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Transparent pricing, automated processing, and instant status updates</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Clear digital transaction history and an intuitive interface</span>
                     </li>
                   </ul>
                 </div>
 
-                <div className="bg-slate-900/75 border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-4 sm:p-5 space-y-2.5 transition-colors">
-                  <h3 className="text-sm font-black text-white">Advanced Payment Infrastructure</h3>
-                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                <div
+                  className={`border rounded-2xl p-4 space-y-2 ${
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <h3 className="text-sm font-black">Advanced Payment Infrastructure</h3>
+                  <ul className={`space-y-1.5 text-xs sm:text-sm ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Secure online payment integration with automated verification</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Real-time wallet balance updates and transaction reference tracking</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Continuous payment status monitoring and reliable transaction records</span>
                     </li>
                   </ul>
                 </div>
 
-                <div className="bg-slate-900/75 border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-4 sm:p-5 space-y-2.5 transition-colors">
-                  <h3 className="text-sm font-black text-white">Intelligent Automation</h3>
-                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                <div
+                  className={`border rounded-2xl p-4 space-y-2 ${
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <h3 className="text-sm font-black">Intelligent Automation</h3>
+                  <ul className={`space-y-1.5 text-xs sm:text-sm ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Automated data delivery processing and payment-to-purchase workflows</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Real-time monitoring, confirmation notifications, and error handling</span>
                     </li>
                   </ul>
                 </div>
 
-                <div className="bg-slate-900/75 border border-slate-800/90 hover:border-slate-700/90 rounded-2xl p-4 sm:p-5 space-y-2.5 transition-colors">
+                <div
+                  className={`border rounded-2xl p-4 space-y-2 ${
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                  }`}
+                >
                   <div className="flex items-center gap-2">
-                    <FiCpu className="text-amber-400 shrink-0" size={15} />
-                    <h3 className="text-sm font-black text-white">Blockchain Technology Integration</h3>
+                    <FiCpu className={isBrown ? 'text-amber-700 shrink-0' : 'text-blue-600 shrink-0'} size={15} />
+                    <h3 className="text-sm font-black">Blockchain Technology Integration</h3>
                   </div>
-                  <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
+                  <ul className={`space-y-1.5 text-xs sm:text-sm ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Transparent verification, blockchain references, and improved auditability</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <FiCheckCircle className="text-emerald-400 shrink-0 mt-0.5" size={14} />
+                      <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
                       <span>Digital payment, smart contract, and decentralized payment readiness</span>
                     </li>
                   </ul>
-                  <p className="text-[11px] text-slate-400 pt-0.5">
+                  <p className={`text-[11px] pt-0.5 ${isBrown ? 'text-[#6e5239]' : 'text-slate-500'}`}>
                     Blockchain features depend on the networks and integrations implemented.
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 sm:p-5 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-400">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div
+                className={`border rounded-2xl p-4 space-y-2 ${
+                  isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className={`flex items-center gap-2 text-xs font-black uppercase tracking-wider ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
                   <FiCompass size={14} />
                   <span>3. Our Vision</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                   To establish {brandName} as a trusted digital marketplace for mobile data services,
                   combining modern web technologies, secure financial infrastructure, automation, and
                   blockchain innovation.
                 </p>
 
-                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-400 pt-2">
+                <div className={`flex items-center gap-2 text-xs font-black uppercase tracking-wider pt-1.5 ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
                   <FiTarget size={14} />
                   <span>4. Our Mission</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                   To make digital connectivity more accessible through affordable data purchasing,
                   reliable transaction processing, convenient digital payments, a professional user
                   experience, and continuous innovation.
                 </p>
               </div>
 
-              <div className="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 sm:p-5 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-400">
+              <div
+                className={`border rounded-2xl p-4 space-y-2 ${
+                  isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className={`flex items-center gap-2 text-xs font-black uppercase tracking-wider ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
                   <FiCode size={14} />
                   <span>5. Technology &amp; Development</span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                   Built on scalable modern architecture spanning responsive UI, secure backend systems,
                   API-driven delivery, automated transaction management, digital payments, blockchain
                   integration, database management, performance optimization, and security engineering.
                 </p>
 
-                <div className="text-xs font-black uppercase tracking-wider text-amber-400 pt-2">
+                <div className={`text-xs font-black uppercase tracking-wider pt-1.5 ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
                   6. Platform Commitment
                 </div>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                <p className={`text-xs sm:text-sm leading-relaxed ${isBrown ? 'text-[#4f3824]' : 'text-slate-600'}`}>
                   Committed to straightforward, transparent, and efficient mobile data purchasing
                   with continuous reliability, usability, and solution improvements.
                 </p>
               </div>
             </div>
 
-            <div className="bg-gradient-to-r from-slate-900 via-slate-900/95 to-amber-950/20 border border-amber-500/35 rounded-2xl p-4 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="space-y-1">
-                  <p className="text-xs italic text-slate-400">
-                    Building innovative digital solutions for a connected future.
-                  </p>
-                </div>
+            <div
+              className={`border rounded-2xl p-4 ${
+                isBrown
+                  ? 'bg-[#e8dccb] border-[#cfb99d]'
+                  : 'bg-blue-50/70 border-blue-200'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <p className={`text-xs italic ${isBrown ? 'text-[#5b412a]' : 'text-slate-600'}`}>
+                  Building innovative digital solutions for a connected future.
+                </p>
 
-                <div className="text-xs text-slate-400 sm:text-right space-y-0.5">
-                  <p className="font-bold text-slate-200">{brandName} &mdash; Your Connectivity, Our Technology.</p>
+                <div className={`text-xs sm:text-right space-y-0.5 ${isBrown ? 'text-[#5b412a]' : 'text-slate-600'}`}>
+                  <p className={`font-bold ${isBrown ? 'text-[#2b1c10]' : 'text-slate-900'}`}>
+                    {brandName} &mdash; Your Connectivity, Our Technology.
+                  </p>
                   <p>&copy; 2026 {brandName}. All Rights Reserved.</p>
                 </div>
               </div>
@@ -275,6 +345,14 @@ export default function App() {
     setTheme(writeSavedTheme(nextTheme));
   }, []);
 
+  useEffect(() => {
+    const onThemeSync = (event) => {
+      setTheme(normalizeTheme(event?.detail?.theme ?? readSavedTheme()));
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeSync);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, onThemeSync);
+  }, []);
+
   const isBrown = theme === 'brown';
 
   return (
@@ -284,7 +362,7 @@ export default function App() {
       }`}
     >
       <Navbar theme={theme} onThemeChange={handleThemeChange} />
-      <GlobalCompanyBanner />
+      <GlobalCompanyBanner theme={theme} />
       <div className="flex-1">
         <Routes>
           <Route path="/login" element={<AuthPage />} />
