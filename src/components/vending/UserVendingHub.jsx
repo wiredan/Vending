@@ -255,6 +255,7 @@ export default function UserVendingHub() {
     });
     const [virtualAccount, setVirtualAccount] = useState(() => extractUserVirtualAccount(user) || vendingCache.get('va', null, rawUserId));
     const [copiedAccount, setCopiedAccount] = useState(false);
+    const [copiedTxRef, setCopiedTxRef] = useState('');
     const [showModal, setShowModal] = useState(false);
     const [idType, setIdType] = useState('standard');
     const [selectedPackage, setSelectedPackage] = useState('');
@@ -630,6 +631,16 @@ export default function UserVendingHub() {
         setTimeout(() => setCopiedAccount(false), 1800);
     }, [virtualAccount]);
 
+    const handleCopyTxRef = useCallback((refId) => {
+        const val = String(refId || '').trim();
+        if (!val) return;
+        if (navigator?.clipboard?.writeText) {
+            navigator.clipboard.writeText(val).catch(() => {});
+        }
+        setCopiedTxRef(val);
+        setTimeout(() => setCopiedTxRef(prev => (prev === val ? '' : prev)), 1600);
+    }, []);
+
     const handleGenerateVirtualAccount = async (e) => {
         e.preventDefault();
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
@@ -821,17 +832,24 @@ export default function UserVendingHub() {
     return (
         <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
             {/* Transactions Details Section on Top */}
-            <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-sm overflow-hidden">
-                <div className="px-4 sm:px-6 py-3.5 bg-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                        <span className="p-2 rounded-lg bg-[#F0B90B] text-[#0B0E11] shrink-0">
-                            <FiList size={15} />
+            <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-lg overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-[#1E2329] via-[#1B1E24] to-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <span className="p-2.5 rounded-xl bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/35 shrink-0">
+                            <FiList size={16} />
                         </span>
-                        <div>
-                            <h2 className="text-sm font-black uppercase tracking-wider text-[#EAECEF]">
-                                Transactions Details
-                            </h2>
-                            <p className="text-[11px] font-medium text-[#848E9C]">
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-sm sm:text-[15px] font-black uppercase tracking-wider text-[#EAECEF] truncate">
+                                    Transactions Details
+                                </h2>
+                                {transactions.length > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#2B3139] text-[#EAECEF]">
+                                        {transactions.length}
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-[11px] font-medium text-[#848E9C] truncate">
                                 Recent data bundle and wallet activity
                             </p>
                         </div>
@@ -841,44 +859,81 @@ export default function UserVendingHub() {
                         type="button"
                         onClick={fetchTransactionDetails}
                         disabled={loadingTransactions}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] text-xs font-bold text-[#F0B90B] cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] hover:bg-[#1E2329] disabled:opacity-60 text-xs font-bold text-[#F0B90B] cursor-pointer transition-all shrink-0"
                     >
                         <FiRefreshCw size={12} className={loadingTransactions ? 'animate-spin' : ''} />
-                        Refresh
+                        <span>{loadingTransactions ? 'Syncing' : 'Refresh'}</span>
                     </button>
                 </div>
 
-                <div className="p-4 sm:p-5">
+                <div className="p-3 sm:p-4 space-y-2.5 bg-[#15171C]">
                     {transactions.length > 0 ? (
-                        <div className="divide-y divide-[#2B3139]">
-                            {transactions.map((tx) => (
-                                <div key={tx.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                                    <div className="min-w-0">
+                        transactions.map((tx) => {
+                            const isCompleted = /complete|success|paid|delivered/i.test(tx.status);
+                            const isCopied = copiedTxRef === tx.id;
+                            return (
+                                <div
+                                    key={tx.id}
+                                    className="group rounded-xl bg-[#181A20] hover:bg-[#1C1F26] border border-[#2B3139] hover:border-[#3A424E] px-4 py-3.5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                >
+                                    <div className="min-w-0 space-y-1.5">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="font-bold text-[#EAECEF] truncate">{tx.title}</span>
+                                            <span className="text-sm font-bold text-[#EAECEF] tracking-tight">
+                                                {tx.title}
+                                            </span>
                                             {tx.network && (
-                                                <span className="px-2 py-0.5 rounded bg-[#1E2329] text-[#F0B90B] border border-[#2B3139] text-[10px] font-extrabold uppercase">
+                                                <span className="px-2 py-0.5 rounded-md bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30 text-[10px] font-black uppercase tracking-wider">
                                                     {tx.network}
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="text-[11px] text-[#848E9C] font-mono mt-0.5 flex items-center gap-2 flex-wrap">
-                                            {tx.phone && <span>Recipient: {tx.phone}</span>}
-                                            {tx.timeText && <span>• {tx.timeText}</span>}
-                                            <span>• Ref: {tx.id}</span>
+
+                                        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-[#848E9C] font-mono">
+                                            {tx.phone && (
+                                                <span className="inline-flex items-center gap-1 text-[#C5CCD6]">
+                                                    <FiSmartphone size={11} className="text-[#848E9C]" />
+                                                    <span>Recipient: <strong className="font-semibold text-[#EAECEF]">{tx.phone}</strong></span>
+                                                </span>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => handleCopyTxRef(tx.id)}
+                                                className="inline-flex items-center gap-1 text-[11px] text-[#848E9C] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                                title="Copy Reference"
+                                            >
+                                                <span>• Ref: {tx.id}</span>
+                                                {isCopied ? (
+                                                    <FiCheck size={11} className="text-[#0ECB81]" />
+                                                ) : (
+                                                    <FiCopy size={11} className="opacity-70 group-hover:opacity-100" />
+                                                )}
+                                            </button>
+                                            {tx.timeText && (
+                                                <span className="text-[11px] text-[#848E9C]">• {tx.timeText}</span>
+                                            )}
                                         </div>
                                     </div>
-                                    <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">
-                                        <span className="font-mono font-black text-[#EAECEF]">{tx.amountText}</span>
-                                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#0ECB81]/15 text-[#0ECB81] border border-[#0ECB81]/30">
+
+                                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2B3139]/70 shrink-0">
+                                        <span className="text-sm sm:text-[15px] font-mono font-black text-[#EAECEF] tabular-nums">
+                                            {tx.amountText}
+                                        </span>
+                                        <span
+                                            className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                                                isCompleted
+                                                    ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
+                                                    : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
+                                            }`}
+                                        >
+                                            <span className={`w-1.5 h-1.5 rounded-full ${isCompleted ? 'bg-[#0ECB81]' : 'bg-[#F0B90B]'}`} />
                                             {tx.status}
                                         </span>
                                     </div>
                                 </div>
-                            ))}
-                        </div>
+                            );
+                        })
                     ) : (
-                        <div className="py-2 text-xs font-medium text-[#848E9C] flex items-center justify-between gap-2 flex-wrap">
+                        <div className="py-3 px-2 text-xs font-medium text-[#848E9C] flex items-center justify-between gap-2 flex-wrap">
                             <span>No recent transactions recorded yet.</span>
                             <span className="text-[11px] text-[#848E9C]">Completed orders appear here automatically.</span>
                         </div>
