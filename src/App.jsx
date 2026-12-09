@@ -1,7 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import {
-  FiShield,
   FiChevronDown,
   FiChevronUp,
   FiGlobe,
@@ -12,6 +11,9 @@ import {
   FiTarget,
   FiCode,
   FiArrowUpRight,
+  FiCopy,
+  FiCheck,
+  FiCreditCard,
 } from 'react-icons/fi';
 import { useAuth } from './context/AuthContext';
 import Navbar, { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme, writeSavedTheme } from './components/Navbar';
@@ -19,55 +21,112 @@ import AuthPage from './pages/AuthPage';
 import UserVendingHub from './components/vending/UserVendingHub';
 import VendingTeam from './pages/VendingTeam';
 
+function extractBannerVirtualAccount(u) {
+  if (!u || typeof u !== 'object') return null;
+  const va = u.virtualAccount;
+  if (va && (va.accountNumber || va.account_number)) {
+    const acct = String(va.accountNumber || va.account_number).trim();
+    const bank = String(va.bankName || u.virtual_bank_name || 'Paystack-Titan').trim();
+    return { accountNumber: acct, bankName: bank };
+  }
+  if (u.virtual_account_number) {
+    return {
+      accountNumber: String(u.virtual_account_number).trim(),
+      bankName: String(u.virtual_bank_name || 'Paystack-Titan').trim(),
+    };
+  }
+  return null;
+}
+
 function GlobalCompanyBanner({
   brandName = 'DATAPURCHASE.UK',
   websiteUrl = 'https://datapurchase.uk',
   websiteLabel = 'datapurchase.uk',
   theme = 'white',
+  user = null,
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [copiedAcct, setCopiedAcct] = useState(false);
   const isBrown = theme === 'brown';
+
+  const displayUserName = String(
+    user?.full_name ||
+      user?.name ||
+      [user?.first_name, user?.last_name].filter(Boolean).join(' ') ||
+      user?.username ||
+      'User'
+  ).trim();
+
+  const va = extractBannerVirtualAccount(user);
+
+  const handleCopyVirtualAccount = useCallback(() => {
+    const acct = String(va?.accountNumber || '').trim();
+    if (!acct || !navigator?.clipboard?.writeText) return;
+    navigator.clipboard.writeText(acct).then(() => {
+      setCopiedAcct(true);
+      setTimeout(() => setCopiedAcct(false), 1800);
+    }).catch(() => {});
+  }, [va]);
 
   return (
     <header
       className={`w-full border-b transition-colors duration-200 ${
         isBrown
           ? 'bg-[#efe5d8] text-[#3b2818] border-[#d6c3ab]'
-          : 'bg-white text-slate-900 border-slate-200 shadow-2xs'
+          : 'bg-white text-slate-900 border-slate-200 shadow-sm'
       }`}
     >
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
-        {/* Compact Flagship Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span
-                className={`text-sm sm:text-base font-black tracking-tight ${
-                  isBrown ? 'text-[#2b1c10]' : 'text-blue-700'
+                className={`text-sm sm:text-base font-black tracking-tight truncate ${
+                  isBrown ? 'text-[#2b1c10]' : 'text-slate-900'
                 }`}
               >
-                {brandName}
+                {displayUserName}
               </span>
+
               <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
                   isBrown
                     ? 'bg-[#e3d4c0] border-[#c8b090] text-[#4a321f]'
                     : 'bg-blue-50 border-blue-200 text-blue-700'
                 }`}
               >
-                <FiShield size={11} /> Digital Data Marketplace
+                <FiCreditCard size={11} className="shrink-0" />
+                <span>{va?.accountNumber || 'No Virtual Account Yet'}</span>
+                {va?.bankName && (
+                  <span className="text-[10px] font-sans font-semibold opacity-80">
+                    ({va.bankName})
+                  </span>
+                )}
               </span>
-              <span
-                className={`hidden md:inline-flex items-center text-[11px] font-medium ${
-                  isBrown ? 'text-[#6e5239]' : 'text-slate-500'
-                }`}
-              >
-                Smart &bull; Secure &bull; Instant Connectivity
-              </span>
+
+              {va?.accountNumber && (
+                <button
+                  type="button"
+                  onClick={handleCopyVirtualAccount}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                    isBrown
+                      ? 'bg-[#f5eee6] border-[#cfb99d] text-[#3b2818] hover:bg-[#e7dac8]'
+                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                  }`}
+                  title="Copy Virtual Account Number"
+                >
+                  {copiedAcct ? (
+                    <FiCheck size={12} className="text-emerald-600" />
+                  ) : (
+                    <FiCopy size={12} className="text-blue-600" />
+                  )}
+                  <span>{copiedAcct ? 'Copied' : 'Copy'}</span>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <a
               href={websiteUrl}
               target="_blank"
@@ -78,7 +137,7 @@ function GlobalCompanyBanner({
                   : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
               }`}
             >
-              <FiGlobe className={isBrown ? 'text-amber-700 shrink-0' : 'text-blue-600 shrink-0'} size={13} />
+              <FiGlobe className={isBrown ? 'text-amber-700 shrink-0' : 'text-blue-600 shrink-0'} size={14} />
               <span>{websiteLabel}</span>
               <FiArrowUpRight className={isBrown ? 'text-[#7c5e42] shrink-0' : 'text-slate-400 shrink-0'} size={13} />
             </a>
@@ -87,15 +146,14 @@ function GlobalCompanyBanner({
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
               aria-expanded={expanded}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 text-xs font-extrabold uppercase tracking-wider transition-colors shadow-sm cursor-pointer"
             >
               <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
-              {expanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
+              {expanded ? <FiChevronUp size={15} /> : <FiChevronDown size={15} />}
             </button>
           </div>
         </div>
 
-        {/* Expandable Full Details Section */}
         {expanded && (
           <div
             className={`mt-4 pt-4 border-t space-y-4 ${
@@ -339,6 +397,7 @@ function ProtectedRoute({ children }) {
 }
 
 export default function App() {
+  const { user } = useAuth();
   const [theme, setTheme] = useState(readSavedTheme);
 
   const handleThemeChange = useCallback((nextTheme) => {
@@ -362,7 +421,7 @@ export default function App() {
       }`}
     >
       <Navbar theme={theme} onThemeChange={handleThemeChange} />
-      <GlobalCompanyBanner theme={theme} />
+      <GlobalCompanyBanner theme={theme} user={user} />
       <div className="flex-1">
         <Routes>
           <Route path="/login" element={<AuthPage />} />
