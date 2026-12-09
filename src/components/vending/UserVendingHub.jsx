@@ -18,7 +18,9 @@ import {
     FiArrowDown,
     FiArrowUp,
     FiMoreVertical,
-    FiSliders
+    FiSliders,
+    FiLock,
+    FiArrowRight
 } from 'react-icons/fi';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
@@ -279,6 +281,7 @@ export default function UserVendingHub() {
     const purchaseInFlightRef = useRef(false);
     const recentPurchaseRef = useRef({ key: '', ts: 0 });
     const headerMenuRef = useRef(null);
+    const topBannerRef = useRef(null);
 
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -310,6 +313,7 @@ export default function UserVendingHub() {
     const [confirmPhoneValue, setConfirmPhoneValue] = useState('');
     const [isEditingConfirmPhone, setIsEditingConfirmPhone] = useState(false);
     const [vendingStatus, setVendingStatus] = useState('');
+    const [activePurchaseMeta, setActivePurchaseMeta] = useState(null);
     const [transactions, setTransactions] = useState(() => {
         const cached = vendingCache.get('tx_details', [], rawUserId);
         return Array.isArray(cached) ? cached : [];
@@ -337,6 +341,12 @@ export default function UserVendingHub() {
     useEffect(() => {
         walletBalanceRef.current = Number(walletBalance || 0);
     }, [walletBalance]);
+
+    useEffect(() => {
+        if (vendingStatus === 'PROCESSING' || vendingStatus === 'SUCCESS_BANNER') {
+            topBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }, [vendingStatus]);
 
     useEffect(() => {
         vendingCache.set('tx_details_enabled', txDetailsEnabled, rawUserId);
@@ -527,6 +537,9 @@ export default function UserVendingHub() {
             if (Number.isFinite(next)) {
                 setWalletBalance(next);
                 vendingCache.set('balance', next, rawUserId);
+                if (typeof updateUser === 'function') {
+                    updateUser({ balance: next });
+                }
             }
             const nextVa = data.virtualAccount || null;
             setVirtualAccount(nextVa);
@@ -536,7 +549,7 @@ export default function UserVendingHub() {
                 console.error('fetchWalletAndAccount error:', err);
             }
         }
-    }, [user, apiHeaders, rawUserId]);
+    }, [user, apiHeaders, rawUserId, updateUser]);
 
     const runLiveWalletSync = useCallback(async (force = false, signal) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
@@ -567,6 +580,9 @@ export default function UserVendingHub() {
                         const prevBal = Number(walletBalanceRef.current || 0);
                         setWalletBalance(updated);
                         vendingCache.set('balance', updated, rawUserId);
+                        if (typeof updateUser === 'function') {
+                            updateUser({ balance: updated });
+                        }
                         if (Number(syncData.synced_new_deposits || 0) > 0 || updated > prevBal) {
                             setVendingStatus('SUCCESS_BANNER');
                         }
@@ -586,7 +602,7 @@ export default function UserVendingHub() {
 
         syncInFlightRef.current = task;
         return task;
-    }, [user, rawUserId, apiHeaders, fetchWalletAndAccount]);
+    }, [user, rawUserId, apiHeaders, fetchWalletAndAccount, updateUser]);
 
     useEffect(() => {
         if (authLoading) return;
@@ -886,11 +902,18 @@ export default function UserVendingHub() {
         const purchaseKey = `${uid || 'guest'}::${payload.network}::${payload.dataType}::${payload.productCode}::${payload.phone}`;
         const now = Date.now();
         if (recentPurchaseRef.current.key === purchaseKey && (now - recentPurchaseRef.current.ts) < DUPLICATE_PURCHASE_WINDOW_MS) {
+            setVendingStatus('🔒 Duplicate purchase prevented. Please wait a few seconds.');
             return;
         }
 
         purchaseInFlightRef.current = true;
         recentPurchaseRef.current = { key: purchaseKey, ts: now };
+        setActivePurchaseMeta({
+            network: String(payload.network || '').toUpperCase(),
+            planName: payload.planName || payload.productCode || 'Data Bundle',
+            phone: payload.phone,
+            amount: Number(payload.amount || 0),
+        });
         setVendingStatus('PROCESSING');
 
         try {
@@ -922,12 +945,23 @@ export default function UserVendingHub() {
                     return next;
                 });
 
-                if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
-                    const nextBal = Number(result.newBalance);
-                    setWalletBalance(nextBal);
-                    vendingCache.set('balance', nextBal, rawUserId);
+                const returnedBal = Number(result.newBalance ?? result.balance ?? result.current_balance);
+                if (Number.isFinite(returnedBal)) {
+                    setWalletBalance(returnedBal);
+                    vendingCache.set('balance', returnedBal, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: returnedBal });
+                    }
+                } else if (Number.isFinite(Number(payload.amount)) && Number(payload.amount) > 0) {
+                    const optimisticBal = Math.max(0, Number(walletBalanceRef.current || 0) - Number(payload.amount));
+                    setWalletBalance(optimisticBal);
+                    vendingCache.set('balance', optimisticBal, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: optimisticBal });
+                    }
                 }
                 fetchWalletAndAccount();
+                runLiveWalletSync(true);
                 fetchAgentBonus();
                 fetchTransactionDetails();
             } else {
@@ -992,10 +1026,53 @@ export default function UserVendingHub() {
     }
 
     const isSuccessBanner = vendingStatus === 'SUCCESS_BANNER';
-    const isErrorBanner = vendingStatus.startsWith('❌');
+    const isErrorBanner = vendingStatus.startsWith('❌') || vendingStatus.startsWith('🔒');
 
     return (
-        <div className={`max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
+        <div
+            ref={topBannerRef}
+            className={`scroll-mt-4 max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}
+        >
+            {/* Live Waiting Banner with Moving Icon & Purchase Details while locked */}
+            {vendingStatus === 'PROCESSING' && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="mb-5 px-4 sm:px-6 py-4 rounded-2xl bg-gradient-to-r from-sky-50 via-cyan-50/90 to-sky-100/80 border border-sky-400/90 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+                >
+                    <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                        <span className="w-11 h-11 rounded-xl bg-sky-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                            <FiRefreshCw size={19} className="animate-spin" />
+                        </span>
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-black uppercase tracking-widest text-emerald-800">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping" />
+                                    Live
+                                </span>
+                                <span className="text-[10px] font-black uppercase tracking-widest text-sky-800 flex items-center gap-1">
+                                    <FiLock size={11} /> Duplicate Lock Active
+                                </span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-2 flex-wrap">
+                                <span className="text-base sm:text-lg font-black tracking-wide text-slate-900">
+                                    Dispatching order
+                                </span>
+                                <FiArrowRight size={16} className="text-sky-700 animate-bounce" />
+                                {activePurchaseMeta && (
+                                    <span className="text-xs sm:text-sm font-mono font-bold text-slate-800 truncate">
+                                        {activePurchaseMeta.network} • {activePurchaseMeta.planName} → {activePurchaseMeta.phone}
+                                        {activePurchaseMeta.amount > 0
+                                            ? ` (₦${Number(activePurchaseMeta.amount).toLocaleString()})`
+                                            : ''}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Top Green Successful Banner on Successful Purchase */}
             {isSuccessBanner && (
                 <div
