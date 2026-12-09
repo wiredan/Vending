@@ -110,11 +110,18 @@ function getNetworkRouteStatus(networkId, dataType) {
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = FAST_REQUEST_TIMEOUT_MS) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const externalSignal = options?.signal;
+    const onExternalAbort = () => controller?.abort();
+    if (externalSignal && controller) {
+        if (externalSignal.aborted) controller.abort();
+        else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
         return await fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) });
     } finally {
         if (timer) clearTimeout(timer);
+        if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
     }
 }
 
@@ -186,11 +193,11 @@ function findAnyCachedNetworkPackages(network, memoryCache) {
     return [];
 }
 
-async function requestPackagesEndpoint(network, dataType) {
+async function requestPackagesEndpoint(network, dataType, signal) {
     try {
         const res = await fetchWithTimeout(
             `/api/packages?network=${encodeURIComponent(network)}&type=${encodeURIComponent(dataType)}`,
-            {},
+            { signal },
             CATALOG_REQUEST_TIMEOUT_MS
         );
         const payload = await res.json().catch(() => []);
@@ -202,12 +209,12 @@ async function requestPackagesEndpoint(network, dataType) {
     }
 }
 
-async function fetchNetworkPackages(network, dataType, memoryCache) {
+async function fetchNetworkPackages(network, dataType, memoryCache, signal) {
     if (!getNetworkRouteStatus(network, dataType).available) return [];
-    const primary = await requestPackagesEndpoint(network, dataType);
+    const primary = await requestPackagesEndpoint(network, dataType, signal);
     if (Array.isArray(primary) && primary.length > 0) return primary;
     if (String(dataType || '').toLowerCase() !== 'all') {
-        const fallbackAll = await requestPackagesEndpoint(network, 'all');
+        const fallbackAll = await requestPackagesEndpoint(network, 'all', signal);
         if (Array.isArray(fallbackAll) && fallbackAll.length > 0) return fallbackAll;
     }
     const sameNetCached = findAnyCachedNetworkPackages(network, memoryCache);
@@ -216,7 +223,7 @@ async function fetchNetworkPackages(network, dataType, memoryCache) {
 
 function buildUiTheme() {
     return {
-        bg: 'bg-gradient-to-br from-sky-50 via-sky-100/75 to-sky-50 text-[#EAECEF] border border-sky-200',
+        bg: 'bg-sky-100 text-slate-900 border border-sky-200',
         border: 'border-[#2B3139]',
         card: 'bg-[#181A20] border-[#2B3139] shadow-sm',
         inner: 'bg-[#1E2329] border-[#2B3139]',
@@ -268,6 +275,7 @@ export default function UserVendingHub() {
     const routeCatalogCacheRef = useRef(new Map());
     const syncInFlightRef = useRef(null);
     const lastSyncAtRef = useRef(0);
+    const walletBalanceRef = useRef(0);
     const purchaseInFlightRef = useRef(false);
     const recentPurchaseRef = useRef({ key: '', ts: 0 });
     const headerMenuRef = useRef(null);
@@ -275,7 +283,7 @@ export default function UserVendingHub() {
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
     const [isBooting, setIsBooting] = useState(false);
-    const [activeTab, setActiveTab] = useState('data');
+    const [activeTab] = useState('data');
     const [selectedNetwork, setSelectedNetwork] = useState(() => vendingCache.get('network', 'mtn', rawUserId));
     const [selectedDataType, setSelectedDataType] = useState(() => vendingCache.get('datatype', 'gifting', rawUserId));
     const [theme, setTheme] = useState(() => resolveInitialHubTheme(rawUserId));
@@ -327,8 +335,8 @@ export default function UserVendingHub() {
     const canSeeTeamLink = isAdminUser || isAgent;
 
     useEffect(() => {
-        setActiveTab('data');
-    }, [activeTab]);
+        walletBalanceRef.current = Number(walletBalance || 0);
+    }, [walletBalance]);
 
     useEffect(() => {
         vendingCache.set('tx_details_enabled', txDetailsEnabled, rawUserId);
@@ -387,17 +395,18 @@ export default function UserVendingHub() {
         };
     }, [authToken, user]);
 
-    const fetchTransactionDetails = useCallback(async () => {
+    const fetchTransactionDetails = useCallback(async (signal) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
         setLoadingTransactions(true);
         try {
             const res = await fetchWithTimeout(
                 `/api/vending/transactions?userId=${encodeURIComponent(uid)}`,
-                { headers: apiHeaders(false) },
+                { headers: apiHeaders(false), signal },
                 FAST_REQUEST_TIMEOUT_MS
             );
             const data = await res.json().catch(() => null);
+            if (signal?.aborted) return;
             if (res.ok && data) {
                 const rawList = Array.isArray(data)
                     ? data
@@ -411,20 +420,23 @@ export default function UserVendingHub() {
         } catch {
             // Keep cached/local transaction details if endpoint is unavailable
         } finally {
-            setLoadingTransactions(false);
+            if (!signal?.aborted) {
+                setLoadingTransactions(false);
+            }
         }
     }, [user, apiHeaders, rawUserId]);
 
-    const fetchAgentBonus = useCallback(async () => {
+    const fetchAgentBonus = useCallback(async (signal) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid || !isAgent) return;
         try {
             const res = await fetchWithTimeout(
                 `/api/agent-bonus?userId=${encodeURIComponent(uid)}`,
-                { headers: apiHeaders(false) },
+                { headers: apiHeaders(false), signal },
                 FAST_REQUEST_TIMEOUT_MS
             );
             const data = await res.json().catch(() => null);
+            if (signal?.aborted) return;
             if (res.ok && data?.success) {
                 setBonusInfo({
                     bonusRatePercent: Number(data.bonusRatePercent ?? 10),
@@ -435,7 +447,9 @@ export default function UserVendingHub() {
                 });
             }
         } catch (err) {
-            console.error('fetchAgentBonus error:', err);
+            if (!signal?.aborted) {
+                console.error('fetchAgentBonus error:', err);
+            }
         }
     }, [user, isAgent, apiHeaders]);
 
@@ -498,13 +512,17 @@ export default function UserVendingHub() {
         }
     };
 
-    const fetchWalletAndAccount = useCallback(async () => {
+    const fetchWalletAndAccount = useCallback(async (signal) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
         try {
-            const res = await fetchWithTimeout(`/api/wallet/balance?userId=${encodeURIComponent(uid)}`, { headers: apiHeaders(false) }, FAST_REQUEST_TIMEOUT_MS);
+            const res = await fetchWithTimeout(
+                `/api/wallet/balance?userId=${encodeURIComponent(uid)}`,
+                { headers: apiHeaders(false), signal },
+                FAST_REQUEST_TIMEOUT_MS
+            );
             const data = await res.json().catch(() => null);
-            if (!data?.success) return;
+            if (signal?.aborted || !data?.success) return;
             const next = Number(data.balance);
             if (Number.isFinite(next)) {
                 setWalletBalance(next);
@@ -514,19 +532,20 @@ export default function UserVendingHub() {
             setVirtualAccount(nextVa);
             vendingCache.set('va', nextVa, rawUserId);
         } catch (err) {
-            console.error('fetchWalletAndAccount error:', err);
+            if (!signal?.aborted) {
+                console.error('fetchWalletAndAccount error:', err);
+            }
         }
     }, [user, apiHeaders, rawUserId]);
 
-    // LOCKED BALANCE REFLECTION LOGIC (restored from old version)
-    const runLiveWalletSync = useCallback(async (force = false) => {
+    const runLiveWalletSync = useCallback(async (force = false, signal) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
         if (syncInFlightRef.current) return syncInFlightRef.current;
 
         const now = Date.now();
         if (!force && now - lastSyncAtRef.current < WALLET_SYNC_COOLDOWN_MS) {
-            await fetchWalletAndAccount();
+            await fetchWalletAndAccount(signal);
             return;
         }
         lastSyncAtRef.current = now;
@@ -537,26 +556,30 @@ export default function UserVendingHub() {
                 const res = await fetchWithTimeout('/api/wallet/sync', {
                     method: 'POST',
                     headers: apiHeaders(true),
+                    signal,
                     body: JSON.stringify({ user_id: uid, userId: uid, email: email || undefined })
                 }, CATALOG_REQUEST_TIMEOUT_MS);
                 const syncData = await res.json().catch(() => null);
+                if (signal?.aborted) return;
                 if (syncData?.success) {
                     const updated = Number(syncData.current_balance ?? syncData.balance);
                     if (Number.isFinite(updated)) {
-                        setWalletBalance(prev => {
-                            if (Number(syncData.synced_new_deposits || 0) > 0) {
-                                const delta = Math.max(0, updated - Number(prev || 0));
-                                setVendingStatus(delta > 0 ? 'SUCCESS_BANNER' : 'SUCCESS_BANNER');
-                            }
-                            return updated;
-                        });
+                        const prevBal = Number(walletBalanceRef.current || 0);
+                        setWalletBalance(updated);
                         vendingCache.set('balance', updated, rawUserId);
+                        if (Number(syncData.synced_new_deposits || 0) > 0 || updated > prevBal) {
+                            setVendingStatus('SUCCESS_BANNER');
+                        }
                     }
                 }
             } catch (err) {
-                console.error('Wallet sync error:', err);
+                if (!signal?.aborted) {
+                    console.error('Wallet sync error:', err);
+                }
             } finally {
-                await fetchWalletAndAccount();
+                if (!signal?.aborted) {
+                    await fetchWalletAndAccount(signal);
+                }
                 syncInFlightRef.current = null;
             }
         })();
@@ -567,12 +590,15 @@ export default function UserVendingHub() {
 
     useEffect(() => {
         if (authLoading) return;
-        fetchAgentBonus();
-        fetchTransactionDetails();
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        fetchAgentBonus(controller?.signal);
+        fetchTransactionDetails(controller?.signal);
+        return () => controller?.abort();
     }, [authLoading, fetchAgentBonus, fetchTransactionDetails]);
 
     useEffect(() => {
         if (authLoading) return;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         let cancelled = false;
         const cacheKey = `${selectedNetwork}::${selectedDataType}`;
         const cachedEntry = routeCatalogCacheRef.current.get(cacheKey);
@@ -608,12 +634,15 @@ export default function UserVendingHub() {
         if (hasFreshCache) {
             setLoadingCatalog(false);
             setIsBooting(false);
-            return () => { cancelled = true; };
+            return () => {
+                cancelled = true;
+                controller?.abort();
+            };
         }
 
         (async () => {
             try {
-                const resolvedPkgs = await fetchNetworkPackages(selectedNetwork, selectedDataType, routeCatalogCacheRef);
+                const resolvedPkgs = await fetchNetworkPackages(selectedNetwork, selectedDataType, routeCatalogCacheRef, controller?.signal);
                 if (!cancelled && Array.isArray(resolvedPkgs)) {
                     const cleanResolved = sanitizePackageList(resolvedPkgs);
                     const nextList = cleanResolved.length > 0 || !hasCachedItems ? cleanResolved : initialItems;
@@ -625,7 +654,9 @@ export default function UserVendingHub() {
                     setSelectedPackage(prev => (prev && nextList.some(p => p.productCode === prev || p.name === prev) ? prev : ''));
                 }
             } catch (err) {
-                console.error('Catalog load error:', err);
+                if (!cancelled) {
+                    console.error('Catalog load error:', err);
+                }
             } finally {
                 if (!cancelled) {
                     setLoadingCatalog(false);
@@ -634,7 +665,10 @@ export default function UserVendingHub() {
             }
         })();
 
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+            controller?.abort();
+        };
     }, [authLoading, selectedNetwork, selectedDataType]);
 
     useEffect(() => {
@@ -642,10 +676,11 @@ export default function UserVendingHub() {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
 
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         let active = true;
         const triggerSync = (force = false) => {
             if (!active) return;
-            runLiveWalletSync(force);
+            runLiveWalletSync(force, controller?.signal);
         };
 
         triggerSync(false);
@@ -665,6 +700,7 @@ export default function UserVendingHub() {
 
         return () => {
             active = false;
+            controller?.abort();
             document.removeEventListener('visibilitychange', onVisibilityChange);
             window.removeEventListener('focus', onWindowFocus);
         };
@@ -1012,7 +1048,7 @@ export default function UserVendingHub() {
                             <>
                                 <button
                                     type="button"
-                                    onClick={fetchTransactionDetails}
+                                    onClick={() => fetchTransactionDetails()}
                                     disabled={loadingTransactions}
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] disabled:opacity-60 text-[11px] font-bold text-[#F0B90B] cursor-pointer transition-colors"
                                     title="Refresh Transactions"
@@ -1555,8 +1591,8 @@ export default function UserVendingHub() {
                         textSub={ui.sub}
                         inputBg={ui.input}
                         tabContainerBg={ui.tab}
-                        activeTab="data"
-                        setActiveTab={() => setActiveTab('data')}
+                        activeTab={activeTab}
+                        setActiveTab={() => {}}
                         canPrintVouchers={false}
                         selectedNetwork={selectedNetwork}
                         selectedPackage={selectedPackage}
