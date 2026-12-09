@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiZap, FiLayers, FiCheckCircle, FiGift, FiSmartphone, FiCopy, FiCheck, FiCreditCard, FiShield, FiList, FiRefreshCw } from 'react-icons/fi';
+import { FiZap, FiLayers, FiCheckCircle, FiGift, FiSmartphone, FiCopy, FiCheck, FiCreditCard, FiShield, FiList, FiRefreshCw, FiChevronDown, FiChevronUp, FiArrowDown, FiArrowUp } from 'react-icons/fi';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
 import { vendingCache } from '../../utils/vendingCache';
@@ -214,8 +214,15 @@ function resolveInitialHubTheme(uid) {
     return cached === 'brown' ? 'brown' : 'white';
 }
 
+function parseTimestampMs(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (!raw) return 0;
+    const parsed = Date.parse(String(raw));
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function normalizeTransactionItem(tx, idx = 0) {
-    const id = String(tx?.id || tx?.reference || tx?.txRef || tx?.tx_ref || `tx-${idx}`).trim();
+    const id = String(tx?.id || tx?.reference || tx?.txRef || tx?.tx_ref || `tx-${Date.now()}-${idx}`).trim();
     const title = hideVendor(
         String(tx?.planName || tx?.plan_name || tx?.description || tx?.title || tx?.type || 'Data Order').trim()
     );
@@ -226,8 +233,12 @@ function normalizeTransactionItem(tx, idx = 0) {
         ? `₦${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
         : '—';
     const status = String(tx?.status || 'Completed').trim();
-    const timeText = String(tx?.createdAt || tx?.created_at || tx?.timestamp || tx?.date || '').trim();
-    return { id, title, network, phone, amountText, status, timeText };
+    const rawDate = tx?.createdAt || tx?.created_at || tx?.timestamp || tx?.date || tx?.sortTs || Date.now() - idx;
+    const sortTs = parseTimestampMs(rawDate) || (Date.now() - idx);
+    const timeText = typeof rawDate === 'string' && rawDate.trim()
+        ? rawDate.trim()
+        : new Date(sortTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return { id, title, network, phone, amountText, status, timeText, sortTs };
 }
 
 export default function UserVendingHub() {
@@ -255,7 +266,9 @@ export default function UserVendingHub() {
     });
     const [virtualAccount, setVirtualAccount] = useState(() => extractUserVirtualAccount(user) || vendingCache.get('va', null, rawUserId));
     const [copiedAccount, setCopiedAccount] = useState(false);
-    const [copiedTxRef, setCopiedTxRef] = useState('');
+    const [copiedTxId, setCopiedTxId] = useState('');
+    const [expandedTxIds, setExpandedTxIds] = useState(() => new Set());
+    const [sortOrder, setSortOrder] = useState('newest');
     const [showModal, setShowModal] = useState(false);
     const [idType, setIdType] = useState('standard');
     const [selectedPackage, setSelectedPackage] = useState('');
@@ -344,7 +357,7 @@ export default function UserVendingHub() {
                     ? data
                     : (Array.isArray(data?.transactions) ? data.transactions : (Array.isArray(data?.data) ? data.data : []));
                 if (rawList.length > 0) {
-                    const normalized = rawList.slice(0, 5).map(normalizeTransactionItem);
+                    const normalized = rawList.slice(0, 10).map(normalizeTransactionItem);
                     setTransactions(normalized);
                     vendingCache.set('tx_details', normalized, rawUserId);
                 }
@@ -417,10 +430,11 @@ export default function UserVendingHub() {
                             phone: '',
                             amount: claimedAmt,
                             status: 'Completed',
+                            createdAt: Date.now(),
                             timeText: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                         }),
                         ...prev
-                    ].slice(0, 5);
+                    ].slice(0, 10);
                     vendingCache.set('tx_details', next, rawUserId);
                     return next;
                 });
@@ -631,15 +645,34 @@ export default function UserVendingHub() {
         setTimeout(() => setCopiedAccount(false), 1800);
     }, [virtualAccount]);
 
-    const handleCopyTxRef = useCallback((refId) => {
-        const val = String(refId || '').trim();
+    const handleCopyTransactionId = useCallback((txId) => {
+        const val = String(txId || '').trim();
         if (!val) return;
         if (navigator?.clipboard?.writeText) {
             navigator.clipboard.writeText(val).catch(() => {});
         }
-        setCopiedTxRef(val);
-        setTimeout(() => setCopiedTxRef(prev => (prev === val ? '' : prev)), 1600);
+        setCopiedTxId(val);
+        setTimeout(() => setCopiedTxId(prev => (prev === val ? '' : prev)), 1600);
     }, []);
+
+    const handleToggleExpandTx = useCallback((txId) => {
+        setExpandedTxIds(prev => {
+            const next = new Set(prev);
+            if (next.has(txId)) next.delete(txId);
+            else next.add(txId);
+            return next;
+        });
+    }, []);
+
+    const sortedTransactions = useMemo(() => {
+        const list = Array.isArray(transactions) ? [...transactions] : [];
+        list.sort((a, b) => {
+            const tsA = Number(a?.sortTs || 0);
+            const tsB = Number(b?.sortTs || 0);
+            return sortOrder === 'newest' ? tsB - tsA : tsA - tsB;
+        });
+        return list;
+    }, [transactions, sortOrder]);
 
     const handleGenerateVirtualAccount = async (e) => {
         e.preventDefault();
@@ -741,18 +774,20 @@ export default function UserVendingHub() {
             if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
                 setVendingStatus('SUCCESS_BANNER');
                 setTransactions(prev => {
+                    const nowTs = Date.now();
                     const next = [
                         normalizeTransactionItem({
-                            id: result.reference || result.txRef || result.id || `tx-${Date.now()}`,
+                            id: result.reference || result.txRef || result.id || `tx-${nowTs}`,
                             title: payload.planName || payload.productCode || 'Data Bundle',
                             network: payload.network,
                             phone: payload.phone,
                             amount: payload.amount,
                             status: 'Completed',
-                            timeText: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                            createdAt: nowTs,
+                            timeText: new Date(nowTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                         }),
                         ...prev
-                    ].slice(0, 5);
+                    ].slice(0, 10);
                     vendingCache.set('tx_details', next, rawUserId);
                     return next;
                 });
@@ -833,7 +868,7 @@ export default function UserVendingHub() {
         <div className={`max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
             {/* Transactions Details Section on Top */}
             <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-lg overflow-hidden">
-                <div className="px-4 sm:px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-2.5">
+                <div className="px-4 sm:px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex items-center gap-3 min-w-0">
                         <span className="w-9 h-9 rounded-xl bg-[#F0B90B]/10 text-[#F0B90B] border border-[#F0B90B]/35 flex items-center justify-center shrink-0">
                             <FiList size={16} />
@@ -843,9 +878,9 @@ export default function UserVendingHub() {
                                 <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#EAECEF] leading-snug">
                                     Transactions Details
                                 </h2>
-                                {transactions.length > 0 && (
+                                {sortedTransactions.length > 0 && (
                                     <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#2B3139] text-[#C5CCD6] shrink-0">
-                                        {transactions.length}
+                                        {sortedTransactions.length}
                                     </span>
                                 )}
                             </div>
@@ -855,80 +890,147 @@ export default function UserVendingHub() {
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={fetchTransactionDetails}
-                        disabled={loadingTransactions}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] hover:bg-[#22272F] disabled:opacity-60 text-xs font-bold text-[#F0B90B] cursor-pointer transition-all shrink-0"
-                    >
-                        <FiRefreshCw size={12} className={loadingTransactions ? 'animate-spin' : ''} />
-                        <span>{loadingTransactions ? 'Syncing' : 'Refresh'}</span>
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => setSortOrder(prev => (prev === 'newest' ? 'oldest' : 'newest'))}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B]/70 text-xs font-bold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer transition-all"
+                            title="Toggle Sort Order"
+                        >
+                            {sortOrder === 'newest' ? <FiArrowDown size={12} className="text-[#F0B90B]" /> : <FiArrowUp size={12} className="text-[#F0B90B]" />}
+                            <span>{sortOrder === 'newest' ? 'Sort: New' : 'Sort: Old'}</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={fetchTransactionDetails}
+                            disabled={loadingTransactions}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] hover:bg-[#22272F] disabled:opacity-60 text-xs font-bold text-[#F0B90B] cursor-pointer transition-all"
+                        >
+                            <FiRefreshCw size={12} className={loadingTransactions ? 'animate-spin' : ''} />
+                            <span>{loadingTransactions ? 'Syncing' : 'Refresh'}</span>
+                        </button>
+                    </div>
                 </div>
 
-                <div className="p-3 sm:p-4 space-y-2.5 bg-[#15171C]">
-                    {transactions.length > 0 ? (
-                        transactions.map((tx) => {
+                <div className="p-3 sm:p-4 space-y-2 bg-[#15171C]">
+                    {sortedTransactions.length > 0 ? (
+                        sortedTransactions.map((tx) => {
                             const isCompleted = /complete|success|paid|delivered/i.test(tx.status);
-                            const isCopied = copiedTxRef === tx.id;
+                            const isCopied = copiedTxId === tx.id;
+                            const isExpanded = expandedTxIds.has(tx.id);
                             return (
                                 <div
                                     key={tx.id}
-                                    className="group rounded-xl bg-[#181A20] hover:bg-[#1C1F26] border border-[#2B3139] hover:border-[#3A424E] px-3.5 sm:px-4 py-3.5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                    className="rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#3A424E] transition-all overflow-hidden"
                                 >
-                                    <div className="min-w-0 flex-1 space-y-1.5">
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="text-sm font-bold text-[#EAECEF] tracking-tight break-words">
-                                                {tx.title}
+                                    {/* Compact Summary Row */}
+                                    <div className="px-3.5 sm:px-4 py-3 flex items-center justify-between gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleToggleExpandTx(tx.id)}
+                                            className="min-w-0 flex-1 text-left flex items-center gap-2.5 cursor-pointer group"
+                                        >
+                                            <span className="w-6 h-6 rounded-lg bg-[#1E2329] border border-[#2B3139] group-hover:border-[#F0B90B]/50 flex items-center justify-center text-[#848E9C] group-hover:text-[#F0B90B] shrink-0 transition-colors">
+                                                {isExpanded ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
                                             </span>
-                                            {tx.network && (
-                                                <span className="px-2 py-0.5 rounded-md bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/30 text-[10px] font-black uppercase tracking-wider shrink-0">
-                                                    {tx.network}
-                                                </span>
-                                            )}
-                                        </div>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="text-xs sm:text-sm font-bold text-[#EAECEF] truncate">
+                                                        {tx.title}
+                                                    </span>
+                                                    {tx.network && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/30 text-[10px] font-black uppercase tracking-wider shrink-0">
+                                                            {tx.network}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[#848E9C] mt-0.5">
+                                                    {tx.phone && <span>{tx.phone}</span>}
+                                                    {tx.phone && tx.timeText && <span>•</span>}
+                                                    {tx.timeText && <span>{tx.timeText}</span>}
+                                                </div>
+                                            </div>
+                                        </button>
 
-                                        <div className="flex flex-col xs:flex-row sm:flex-row sm:items-center gap-x-3 gap-y-1 flex-wrap text-xs text-[#848E9C] font-mono">
-                                            {tx.phone && (
-                                                <span className="inline-flex items-center gap-1.5 text-[#C5CCD6] break-all">
-                                                    <FiSmartphone size={11} className="text-[#848E9C] shrink-0" />
-                                                    <span>Recipient: <strong className="font-semibold text-[#EAECEF]">{tx.phone}</strong></span>
+                                        <div className="flex items-center gap-2.5 shrink-0">
+                                            <div className="text-right">
+                                                <div className="text-xs sm:text-sm font-mono font-black text-[#EAECEF] tabular-nums">
+                                                    {tx.amountText}
+                                                </div>
+                                                <span
+                                                    className={`inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border mt-0.5 ${
+                                                        isCompleted
+                                                            ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
+                                                            : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
+                                                    }`}
+                                                >
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${isCompleted ? 'bg-[#0ECB81]' : 'bg-[#F0B90B]'}`} />
+                                                    {tx.status}
                                                 </span>
-                                            )}
+                                            </div>
+
                                             <button
                                                 type="button"
-                                                onClick={() => handleCopyTxRef(tx.id)}
-                                                className="inline-flex items-center gap-1 text-left text-[11px] text-[#848E9C] hover:text-[#F0B90B] cursor-pointer transition-colors break-all"
-                                                title="Copy Reference"
+                                                onClick={() => handleCopyTransactionId(tx.id)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1E2329] hover:bg-[#252B33] border border-[#2B3139] hover:border-[#F0B90B]/60 text-[11px] font-mono font-bold text-[#C5CCD6] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                                title="Copy Transaction ID"
                                             >
-                                                <span>• Ref: {tx.id}</span>
                                                 {isCopied ? (
-                                                    <FiCheck size={11} className="text-[#0ECB81] shrink-0" />
+                                                    <>
+                                                        <FiCheck size={12} className="text-[#0ECB81]" />
+                                                        <span className="text-[#0ECB81]">Copied</span>
+                                                    </>
                                                 ) : (
-                                                    <FiCopy size={11} className="opacity-75 group-hover:opacity-100 shrink-0" />
+                                                    <>
+                                                        <FiCopy size={12} />
+                                                        <span className="hidden sm:inline">Copy ID</span>
+                                                    </>
                                                 )}
                                             </button>
-                                            {tx.timeText && (
-                                                <span className="text-[11px] text-[#848E9C]">• {tx.timeText}</span>
-                                            )}
                                         </div>
                                     </div>
 
-                                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-[#2B3139]/80 shrink-0">
-                                        <span className="text-sm sm:text-[15px] font-mono font-black text-[#EAECEF] tabular-nums">
-                                            {tx.amountText}
-                                        </span>
-                                        <span
-                                            className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
-                                                isCompleted
-                                                    ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
-                                                    : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
-                                            }`}
-                                        >
-                                            <span className={`w-1.5 h-1.5 rounded-full ${isCompleted ? 'bg-[#0ECB81]' : 'bg-[#F0B90B]'}`} />
-                                            {tx.status}
-                                        </span>
-                                    </div>
+                                    {/* Expandable Full Details Drawer */}
+                                    {isExpanded && (
+                                        <div className="px-4 py-3 bg-[#1E2329]/80 border-t border-[#2B3139] text-xs space-y-2">
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                                                    <span className="text-[#848E9C]">Transaction ID:</span>
+                                                    <div className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#EAECEF] break-all">
+                                                        <span>{tx.id}</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleCopyTransactionId(tx.id)}
+                                                            className="text-[#F0B90B] hover:text-[#FCD535] cursor-pointer"
+                                                            title="Copy Transaction ID"
+                                                        >
+                                                            {isCopied ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {tx.phone && (
+                                                    <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                                                        <span className="text-[#848E9C]">Recipient:</span>
+                                                        <span className="font-mono font-semibold text-[#EAECEF]">{tx.phone}</span>
+                                                    </div>
+                                                )}
+
+                                                <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                                                    <span className="text-[#848E9C]">Bundle / Activity:</span>
+                                                    <span className="font-semibold text-[#EAECEF]">{tx.title}</span>
+                                                </div>
+
+                                                {tx.timeText && (
+                                                    <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                                                        <span className="text-[#848E9C]">Timestamp:</span>
+                                                        <span className="font-mono text-[#C5CCD6]">{tx.timeText}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })
