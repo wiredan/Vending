@@ -55,6 +55,7 @@ const FAST_REQUEST_TIMEOUT_MS = 3500;
 const CATALOG_REQUEST_TIMEOUT_MS = 10_000;
 const CATALOG_CACHE_TTL_MS = 60_000;
 const WALLET_SYNC_COOLDOWN_MS = 15_000;
+const DUPLICATE_PURCHASE_WINDOW_MS = 10_000;
 
 const hideVendor = (m) =>
     String(m || '').replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway').replace(/\s+/g, ' ').trim();
@@ -237,6 +238,8 @@ export default function UserVendingHub() {
     const routeCatalogCacheRef = useRef(new Map());
     const syncInFlightRef = useRef(null);
     const lastSyncAtRef = useRef(0);
+    const purchaseInFlightRef = useRef(false);
+    const recentPurchaseRef = useRef({ key: '', ts: 0 });
 
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -695,6 +698,8 @@ export default function UserVendingHub() {
 
     const executePurchaseFlow = async (e, overridePhone) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
+
         const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
         const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
 
@@ -703,9 +708,16 @@ export default function UserVendingHub() {
         if (!effectivePhone) return alert('Enter recipient phone.');
 
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
-        setVendingStatus('PROCESSING');
-
         const { payload } = buildPurchasePayload(effectivePhone, uid);
+        const purchaseKey = `${uid || 'guest'}::${payload.network}::${payload.dataType}::${payload.productCode}::${payload.phone}`;
+        const now = Date.now();
+        if (recentPurchaseRef.current.key === purchaseKey && (now - recentPurchaseRef.current.ts) < DUPLICATE_PURCHASE_WINDOW_MS) {
+            return;
+        }
+
+        purchaseInFlightRef.current = true;
+        recentPurchaseRef.current = { key: purchaseKey, ts: now };
+        setVendingStatus('PROCESSING');
 
         try {
             const res = await fetch('/api/vending/purchase', {
@@ -743,15 +755,20 @@ export default function UserVendingHub() {
                 fetchAgentBonus();
                 fetchTransactionDetails();
             } else {
+                recentPurchaseRef.current = { key: '', ts: 0 };
                 setVendingStatus(`❌ ${hideVendor(result.error || result.message) || 'Could not complete.'}`);
             }
         } catch {
+            recentPurchaseRef.current = { key: '', ts: 0 };
             setVendingStatus('❌ Network error.');
+        } finally {
+            purchaseInFlightRef.current = false;
         }
     };
 
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
         const previewPhone = String(recipientPhone || user?.phone || '').trim();
         if (!previewPhone) return alert('Enter recipient phone.');
         setConfirmPhoneValue(previewPhone);
@@ -760,6 +777,7 @@ export default function UserVendingHub() {
     };
 
     const handleConfirmPhoneAndProceed = async () => {
+        if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
         const cleanedPhone = String(confirmPhoneValue || '').trim();
         if (!cleanedPhone) return alert('Enter recipient phone.');
         setRecipientPhone(cleanedPhone);
@@ -1199,9 +1217,10 @@ export default function UserVendingHub() {
                                 <button
                                     type="button"
                                     onClick={handleConfirmPhoneAndProceed}
-                                    className="w-full py-3 px-4 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-[#0B0E11] text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
+                                    disabled={vendingStatus === 'PROCESSING'}
+                                    className="w-full py-3 px-4 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] disabled:opacity-60 text-[#0B0E11] text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
                                 >
-                                    Proceed
+                                    {vendingStatus === 'PROCESSING' ? 'Processing...' : 'Proceed'}
                                 </button>
                             </div>
                         </div>
