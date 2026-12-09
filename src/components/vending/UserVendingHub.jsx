@@ -830,26 +830,26 @@ export default function UserVendingHub() {
     const isErrorBanner = vendingStatus.startsWith('❌');
 
     return (
-        <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
+        <div className={`max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
             {/* Transactions Details Section on Top */}
             <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-lg overflow-hidden">
-                <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-[#1E2329] via-[#1B1E24] to-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-3">
+                <div className="px-4 sm:px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-3 min-w-0">
-                        <span className="p-2.5 rounded-xl bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/35 shrink-0">
+                        <span className="w-9 h-9 rounded-xl bg-[#F0B90B]/10 text-[#F0B90B] border border-[#F0B90B]/35 flex items-center justify-center shrink-0">
                             <FiList size={16} />
                         </span>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h2 className="text-sm sm:text-[15px] font-black uppercase tracking-wider text-[#EAECEF] truncate">
+                                <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#EAECEF] leading-snug">
                                     Transactions Details
                                 </h2>
                                 {transactions.length > 0 && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#2B3139] text-[#EAECEF]">
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#2B3139] text-[#C5CCD6] shrink-0">
                                         {transactions.length}
                                     </span>
                                 )}
                             </div>
-                            <p className="text-[11px] font-medium text-[#848E9C] truncate">
+                            <p className="text-[11px] font-medium text-[#848E9C] leading-snug mt-0.5">
                                 Recent data bundle and wallet activity
                             </p>
                         </div>
@@ -859,7 +859,7 @@ export default function UserVendingHub() {
                         type="button"
                         onClick={fetchTransactionDetails}
                         disabled={loadingTransactions}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] hover:bg-[#1E2329] disabled:opacity-60 text-xs font-bold text-[#F0B90B] cursor-pointer transition-all shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] hover:bg-[#22272F] disabled:opacity-60 text-xs font-bold text-[#F0B90B] cursor-pointer transition-all shrink-0"
                     >
                         <FiRefreshCw size={12} className={loadingTransactions ? 'animate-spin' : ''} />
                         <span>{loadingTransactions ? 'Syncing' : 'Refresh'}</span>
@@ -874,38 +874,38 @@ export default function UserVendingHub() {
                             return (
                                 <div
                                     key={tx.id}
-                                    className="group rounded-xl bg-[#181A20] hover:bg-[#1C1F26] border border-[#2B3139] hover:border-[#3A424E] px-4 py-3.5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                    className="group rounded-xl bg-[#181A20] hover:bg-[#1C1F26] border border-[#2B3139] hover:border-[#3A424E] px-3.5 sm:px-4 py-3.5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                                 >
-                                    <div className="min-w-0 space-y-1.5">
+                                    <div className="min-w-0 flex-1 space-y-1.5">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="text-sm font-bold text-[#EAECEF] tracking-tight">
+                                            <span className="text-sm font-bold text-[#EAECEF] tracking-tight break-words">
                                                 {tx.title}
                                             </span>
                                             {tx.network && (
-                                                <span className="px-2 py-0.5 rounded-md bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30 text-[10px] font-black uppercase tracking-wider">
+                                                <span className="px-2 py-0.5 rounded-md bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/30 text-[10px] font-black uppercase tracking-wider shrink-0">
                                                     {tx.network}
                                                 </span>
                                             )}
                                         </div>
 
-                                        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-[#848E9C] font-mono">
+                                        <div className="flex flex-col xs:flex-row sm:flex-row sm:items-center gap-x-3 gap-y-1 flex-wrap text-xs text-[#848E9C] font-mono">
                                             {tx.phone && (
-                                                <span className="inline-flex items-center gap-1 text-[#C5CCD6]">
-                                                    <FiSmartphone size={11} className="text-[#848E9C]" />
+                                                <span className="inline-flex items-center gap-1.5 text-[#C5CCD6] break-all">
+                                                    <FiSmartphone size={11} className="text-[#848E9C] shrink-0" />
                                                     <span>Recipient: <strong className="font-semibold text-[#EAECEF]">{tx.phone}</strong></span>
                                                 </span>
                                             )}
                                             <button
                                                 type="button"
                                                 onClick={() => handleCopyTxRef(tx.id)}
-                                                className="inline-flex items-center gap-1 text-[11px] text-[#848E9C] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                                className="inline-flex items-center gap-1 text-left text-[11px] text-[#848E9C] hover:text-[#F0B90B] cursor-pointer transition-colors break-all"
                                                 title="Copy Reference"
                                             >
                                                 <span>• Ref: {tx.id}</span>
                                                 {isCopied ? (
-                                                    <FiCheck size={11} className="text-[#0ECB81]" />
+                                                    <FiCheck size={11} className="text-[#0ECB81] shrink-0" />
                                                 ) : (
-                                                    <FiCopy size={11} className="opacity-70 group-hover:opacity-100" />
+                                                    <FiCopy size={11} className="opacity-75 group-hover:opacity-100 shrink-0" />
                                                 )}
                                             </button>
                                             {tx.timeText && (
@@ -914,12 +914,12 @@ export default function UserVendingHub() {
                                         </div>
                                     </div>
 
-                                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2B3139]/70 shrink-0">
+                                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-[#2B3139]/80 shrink-0">
                                         <span className="text-sm sm:text-[15px] font-mono font-black text-[#EAECEF] tabular-nums">
                                             {tx.amountText}
                                         </span>
                                         <span
-                                            className={`inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
+                                            className={`inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
                                                 isCompleted
                                                     ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
                                                     : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
