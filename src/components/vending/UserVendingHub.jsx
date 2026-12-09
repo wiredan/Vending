@@ -29,42 +29,42 @@ const NETWORKS = [
     {
         id: 'mtn',
         name: 'MTN',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        color: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]',
         border: 'border-[#F0B90B]',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' },
+            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' },
+            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' }
         ]
     },
     {
         id: 'glo',
         name: 'GLO',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        color: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]',
         border: 'border-[#F0B90B]',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' }
         ]
     },
     {
         id: 'airtel',
         name: 'Airtel',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        color: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]',
         border: 'border-[#F0B90B]',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' },
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' }
         ]
     },
     {
         id: '9mobile',
         name: '9mobile',
-        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        color: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]',
         border: 'border-[#F0B90B]',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]' }
         ]
     }
 ];
@@ -224,12 +224,12 @@ async function fetchNetworkPackages(network, dataType, memoryCache, signal) {
 function buildUiTheme() {
     return {
         bg: 'bg-sky-100 text-slate-900 border border-sky-200',
-        border: 'border-[#2B3139]',
-        card: 'bg-[#181A20] border-[#2B3139] shadow-sm',
-        inner: 'bg-[#1E2329] border-[#2B3139]',
-        sub: 'text-[#848E9C]',
-        input: 'bg-[#1E2329] border-[#2B3139] text-[#EAECEF] focus:border-[#F0B90B] focus:ring-2 focus:ring-[#F0B90B]/20',
-        tab: 'bg-[#1E2329] border-[#2B3139]'
+        border: 'border-sky-300',
+        card: 'bg-sky-50 border-sky-300 shadow-sm',
+        inner: 'bg-sky-100/80 border-sky-300',
+        sub: 'text-slate-600',
+        input: 'bg-sky-50 border-sky-300 text-slate-900 focus:border-sky-500 focus:ring-2 focus:ring-sky-400/25',
+        tab: 'bg-sky-200/70 border-sky-300'
     };
 }
 
@@ -997,25 +997,25 @@ export default function UserVendingHub() {
     return (
         <div className={`max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
             {/* Compact, Expandable, Menu-Able, Selectable & On/Off Transactions Details */}
-            <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-lg overflow-hidden">
-                <div className={`px-4 sm:px-5 py-3 bg-[#1E2329] ${txDetailsEnabled ? 'border-b border-[#2B3139]' : ''} flex items-center justify-between gap-2`}>
+            <section className="mb-5 rounded-2xl bg-sky-50 border border-sky-300 shadow-sm overflow-hidden">
+                <div className={`px-4 sm:px-5 py-3 bg-sky-100/90 ${txDetailsEnabled ? 'border-b border-sky-200' : ''} flex items-center justify-between gap-2`}>
                     <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-8 h-8 rounded-lg bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/35 flex items-center justify-center shrink-0">
+                        <span className="w-8 h-8 rounded-lg bg-[#F0B90B]/15 text-amber-700 border border-[#F0B90B]/40 flex items-center justify-center shrink-0">
                             <FiList size={15} />
                         </span>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                                <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#EAECEF] truncate">
+                                <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-900 truncate">
                                     Transactions Details
                                 </h2>
                                 {sortedTransactions.length > 0 && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#2B3139] text-[#F0B90B] shrink-0">
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-sky-200 text-amber-800 shrink-0">
                                         {sortedTransactions.length}
                                     </span>
                                 )}
                             </div>
                             {txDetailsEnabled && (
-                                <p className="text-[11px] font-medium text-[#848E9C] truncate">
+                                <p className="text-[11px] font-medium text-slate-600 truncate">
                                     All-time data & wallet activity • {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
                                 </p>
                             )}
@@ -1031,16 +1031,16 @@ export default function UserVendingHub() {
                             onClick={() => setTxDetailsEnabled(prev => !prev)}
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
                                 txDetailsEnabled
-                                    ? 'bg-[#0ECB81]/15 border-[#0ECB81]/40 text-[#0ECB81]'
-                                    : 'bg-[#181A20] border-[#2B3139] text-[#848E9C] hover:text-[#EAECEF]'
+                                    ? 'bg-[#0ECB81]/15 border-[#0ECB81]/40 text-emerald-800'
+                                    : 'bg-sky-50 border-sky-300 text-slate-600 hover:text-slate-900'
                             }`}
                             title="Toggle Transactions Details On or Off"
                         >
                             <span>{txDetailsEnabled ? 'On' : 'Off'}</span>
                             <span className={`w-6 h-3.5 rounded-full p-0.5 flex items-center transition-colors ${
-                                txDetailsEnabled ? 'bg-[#0ECB81] justify-end' : 'bg-[#2B3139] justify-start'
+                                txDetailsEnabled ? 'bg-[#0ECB81] justify-end' : 'bg-sky-300 justify-start'
                             }`}>
-                                <span className="w-2.5 h-2.5 rounded-full bg-[#0B0E11]" />
+                                <span className="w-2.5 h-2.5 rounded-full bg-sky-50" />
                             </span>
                         </button>
 
@@ -1050,7 +1050,7 @@ export default function UserVendingHub() {
                                     type="button"
                                     onClick={() => fetchTransactionDetails()}
                                     disabled={loadingTransactions}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] disabled:opacity-60 text-[11px] font-bold text-[#F0B90B] cursor-pointer transition-colors"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-300 hover:border-[#F0B90B] disabled:opacity-60 text-[11px] font-bold text-amber-700 cursor-pointer transition-colors"
                                     title="Refresh Transactions"
                                 >
                                     <FiRefreshCw size={11} className={loadingTransactions ? 'animate-spin' : ''} />
@@ -1061,23 +1061,23 @@ export default function UserVendingHub() {
                                     <button
                                         type="button"
                                         onClick={() => setShowHeaderMenu(prev => !prev)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B]/70 text-[11px] font-bold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-300 hover:border-[#F0B90B] text-[11px] font-bold text-slate-800 hover:text-amber-700 cursor-pointer transition-colors"
                                         aria-label="Transactions Menu"
                                         title="Transactions Menu"
                                     >
-                                        <FiSliders size={12} className="text-[#F0B90B]" />
+                                        <FiSliders size={12} className="text-amber-700" />
                                         <FiMoreVertical size={12} />
                                     </button>
 
                                     {showHeaderMenu && (
-                                        <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#1E2329] border border-[#323A46] shadow-2xl py-1.5 z-30 text-xs">
+                                        <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-sky-50 border border-sky-300 shadow-xl py-1.5 z-30 text-xs">
                                             <button
                                                 type="button"
                                                 onClick={() => {
                                                     setSortOrder(prev => (prev === 'newest' ? 'oldest' : 'newest'));
                                                     setShowHeaderMenu(false);
                                                 }}
-                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                             >
                                                 <span>Sort: {sortOrder === 'newest' ? 'Oldest First' : 'Newest First'}</span>
                                                 {sortOrder === 'newest' ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />}
@@ -1089,7 +1089,7 @@ export default function UserVendingHub() {
                                                         setShowAllTransactions(prev => !prev);
                                                         setShowHeaderMenu(false);
                                                     }}
-                                                    className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                    className="w-full px-3.5 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                                 >
                                                     <span>{showAllTransactions ? `Show Top ${COMPACT_PREVIEW_LIMIT}` : `Show All (${sortedTransactions.length})`}</span>
                                                 </button>
@@ -1100,7 +1100,7 @@ export default function UserVendingHub() {
                                                     handleExpandCollapseAllVisible();
                                                     setShowHeaderMenu(false);
                                                 }}
-                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                             >
                                                 <span>
                                                     {visibleTransactions.length > 0 && visibleTransactions.every(tx => expandedTxIds.has(tx.id))
@@ -1115,7 +1115,7 @@ export default function UserVendingHub() {
                                                         handleToggleSelectAllVisible();
                                                         setShowHeaderMenu(false);
                                                     }}
-                                                    className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                    className="w-full px-3.5 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                                 >
                                                     <span>{allVisibleSelected ? 'Deselect Visible' : 'Select Visible'}</span>
                                                 </button>
@@ -1126,7 +1126,7 @@ export default function UserVendingHub() {
                                                     setTxDetailsEnabled(false);
                                                     setShowHeaderMenu(false);
                                                 }}
-                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#F6465D] hover:bg-[#262C34] cursor-pointer"
+                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-rose-700 hover:bg-sky-100 cursor-pointer"
                                             >
                                                 <span>Turn Section Off</span>
                                             </button>
@@ -1142,15 +1142,15 @@ export default function UserVendingHub() {
                     <>
                         {/* Selection Toolbar when 1+ rows are selected */}
                         {selectedTxIds.size > 0 && (
-                            <div className="px-4 py-2 bg-[#F0B90B]/10 border-b border-[#F0B90B]/30 flex items-center justify-between gap-2 text-xs">
-                                <span className="font-bold text-[#F0B90B]">
+                            <div className="px-4 py-2 bg-sky-200/70 border-b border-sky-300 flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold text-slate-900">
                                     {selectedTxIds.size} selected
                                 </span>
                                 <div className="flex items-center gap-2">
                                     <button
                                         type="button"
                                         onClick={handleCopySelectedIds}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0B90B] text-[#0B0E11] font-extrabold text-[11px] cursor-pointer hover:bg-[#FCD535]"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0B90B] text-slate-900 font-extrabold text-[11px] cursor-pointer hover:bg-[#FCD535]"
                                     >
                                         {copiedTxId === '__selected_ids__' ? <FiCheck size={12} /> : <FiCopy size={12} />}
                                         <span>{copiedTxId === '__selected_ids__' ? 'IDs Copied' : 'Copy IDs'}</span>
@@ -1158,7 +1158,7 @@ export default function UserVendingHub() {
                                     <button
                                         type="button"
                                         onClick={() => setSelectedTxIds(new Set())}
-                                        className="px-2.5 py-1 rounded-lg bg-[#181A20] border border-[#2B3139] text-[#C5CCD6] hover:text-[#EAECEF] text-[11px] font-bold cursor-pointer"
+                                        className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-300 text-slate-700 hover:text-slate-900 text-[11px] font-bold cursor-pointer"
                                     >
                                         Clear
                                     </button>
@@ -1166,7 +1166,7 @@ export default function UserVendingHub() {
                             </div>
                         )}
 
-                        <div className="p-2.5 sm:p-3.5 space-y-1.5 bg-[#15171C]">
+                        <div className="p-2.5 sm:p-3.5 space-y-1.5 bg-sky-100/70">
                             {visibleTransactions.length > 0 ? (
                                 <>
                                     {visibleTransactions.map((tx) => {
@@ -1182,8 +1182,8 @@ export default function UserVendingHub() {
                                                 data-tx-menu={tx.id}
                                                 className={`rounded-xl border transition-all overflow-visible ${
                                                     isSelected
-                                                        ? 'bg-[#1D2129] border-[#F0B90B]/70'
-                                                        : 'bg-[#181A20] border-[#2B3139] hover:border-[#3A424E]'
+                                                        ? 'bg-sky-200/70 border-[#F0B90B]'
+                                                        : 'bg-sky-50 border-sky-300 hover:border-sky-400'
                                                 }`}
                                             >
                                                 <div className="px-3 py-2.5 flex items-center justify-between gap-2">
@@ -1206,22 +1206,22 @@ export default function UserVendingHub() {
                                                     >
                                                         <div className="min-w-0 flex-1">
                                                             <div className="flex items-center gap-1.5 min-w-0">
-                                                                <span className="text-xs sm:text-sm font-bold text-[#EAECEF] truncate">
+                                                                <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                                                                     {tx.title}
                                                                 </span>
                                                                 {tx.network && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/30 text-[9px] font-black uppercase tracking-wider shrink-0">
+                                                                    <span className="px-1.5 py-0.5 rounded bg-sky-200/80 text-amber-800 border border-sky-300 text-[9px] font-black uppercase tracking-wider shrink-0">
                                                                         {tx.network}
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#848E9C] mt-0.5 truncate">
+                                                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-600 mt-0.5 truncate">
                                                                 {tx.phone && <span className="truncate">{tx.phone}</span>}
                                                                 {tx.phone && tx.timeText && <span>•</span>}
                                                                 {tx.timeText && <span className="truncate">{tx.timeText}</span>}
                                                             </div>
                                                         </div>
-                                                        <span className="w-6 h-6 rounded-lg bg-[#1E2329] border border-[#2B3139] group-hover:border-[#F0B90B]/60 flex items-center justify-center text-[#848E9C] group-hover:text-[#F0B90B] shrink-0 transition-colors">
+                                                        <span className="w-6 h-6 rounded-lg bg-sky-100 border border-sky-300 group-hover:border-[#F0B90B] flex items-center justify-center text-slate-600 group-hover:text-amber-700 shrink-0 transition-colors">
                                                             {isExpanded ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
                                                         </span>
                                                     </button>
@@ -1229,14 +1229,14 @@ export default function UserVendingHub() {
                                                     {/* Amount, Status & Row Menu */}
                                                     <div className="flex items-center gap-2 shrink-0">
                                                         <div className="text-right">
-                                                            <div className="text-xs sm:text-sm font-mono font-black text-[#EAECEF] tabular-nums">
+                                                            <div className="text-xs sm:text-sm font-mono font-black text-slate-900 tabular-nums">
                                                                 {tx.amountText}
                                                             </div>
                                                             <span
                                                                 className={`inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${
                                                                     isCompleted
-                                                                        ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
-                                                                        : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
+                                                                        ? 'bg-[#0ECB81]/15 text-emerald-800 border-[#0ECB81]/35'
+                                                                        : 'bg-[#F0B90B]/20 text-amber-800 border-[#F0B90B]/40'
                                                                 }`}
                                                             >
                                                                 {tx.status}
@@ -1247,7 +1247,7 @@ export default function UserVendingHub() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setOpenRowMenuId(prev => (prev === tx.id ? '' : tx.id))}
-                                                                className="w-7 h-7 rounded-lg bg-[#1E2329] hover:bg-[#272D36] border border-[#2B3139] hover:border-[#F0B90B]/60 flex items-center justify-center text-[#C5CCD6] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                                                className="w-7 h-7 rounded-lg bg-sky-100 hover:bg-sky-200 border border-sky-300 hover:border-[#F0B90B] flex items-center justify-center text-slate-700 hover:text-amber-700 cursor-pointer transition-colors"
                                                                 aria-label="Transaction Actions"
                                                                 title="Transaction Actions"
                                                             >
@@ -1255,17 +1255,17 @@ export default function UserVendingHub() {
                                                             </button>
 
                                                             {isMenuOpen && (
-                                                                <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-[#1E2329] border border-[#323A46] shadow-2xl py-1 z-30 text-xs">
+                                                                <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-sky-50 border border-sky-300 shadow-xl py-1 z-30 text-xs">
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => {
                                                                             handleCopyText(tx.id, `id:${tx.id}`);
                                                                             setOpenRowMenuId('');
                                                                         }}
-                                                                        className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                                        className="w-full px-3 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                                                     >
                                                                         <span>{isCopiedId ? 'ID Copied!' : 'Copy Transaction ID'}</span>
-                                                                        {isCopiedId ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
+                                                                        {isCopiedId ? <FiCheck size={12} className="text-emerald-700" /> : <FiCopy size={12} />}
                                                                     </button>
                                                                     {tx.phone && (
                                                                         <button
@@ -1274,7 +1274,7 @@ export default function UserVendingHub() {
                                                                                 handleCopyText(tx.phone, `phone:${tx.id}`);
                                                                                 setOpenRowMenuId('');
                                                                             }}
-                                                                            className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                                            className="w-full px-3 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                                                         >
                                                                             <span>Copy Recipient</span>
                                                                             <FiSmartphone size={12} />
@@ -1286,7 +1286,7 @@ export default function UserVendingHub() {
                                                                             handleToggleExpandTx(tx.id);
                                                                             setOpenRowMenuId('');
                                                                         }}
-                                                                        className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                                        className="w-full px-3 py-2 text-left flex items-center justify-between text-slate-800 hover:bg-sky-100 hover:text-amber-700 cursor-pointer"
                                                                     >
                                                                         <span>{isExpanded ? 'Hide Details' : 'View Full Details'}</span>
                                                                     </button>
@@ -1298,33 +1298,33 @@ export default function UserVendingHub() {
 
                                                 {/* Expandable Full Details */}
                                                 {isExpanded && (
-                                                    <div className="px-3.5 py-2.5 bg-[#1E2329]/85 border-t border-[#2B3139] rounded-b-xl text-xs space-y-1.5">
+                                                    <div className="px-3.5 py-2.5 bg-sky-100/90 border-t border-sky-200 rounded-b-xl text-xs space-y-1.5">
                                                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                            <span className="text-[#848E9C]">Transaction ID:</span>
+                                                            <span className="text-slate-600">Transaction ID:</span>
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleCopyText(tx.id, `id:${tx.id}`)}
-                                                                className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer break-all text-left"
+                                                                className="inline-flex items-center gap-1.5 font-mono font-semibold text-slate-900 hover:text-amber-700 cursor-pointer break-all text-left"
                                                                 title="Copy Transaction ID"
                                                             >
                                                                 <span>{tx.id}</span>
-                                                                {isCopiedId ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
+                                                                {isCopiedId ? <FiCheck size={12} className="text-emerald-700" /> : <FiCopy size={12} />}
                                                             </button>
                                                         </div>
                                                         {tx.phone && (
                                                             <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                                <span className="text-[#848E9C]">Recipient:</span>
-                                                                <span className="font-mono font-semibold text-[#EAECEF]">{tx.phone}</span>
+                                                                <span className="text-slate-600">Recipient:</span>
+                                                                <span className="font-mono font-semibold text-slate-900">{tx.phone}</span>
                                                             </div>
                                                         )}
                                                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                            <span className="text-[#848E9C]">Package / Activity:</span>
-                                                            <span className="font-semibold text-[#EAECEF] text-right">{tx.title}</span>
+                                                            <span className="text-slate-600">Package / Activity:</span>
+                                                            <span className="font-semibold text-slate-900 text-right">{tx.title}</span>
                                                         </div>
                                                         {tx.timeText && (
                                                             <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                                <span className="text-[#848E9C]">Date & Time:</span>
-                                                                <span className="font-mono text-[#C5CCD6]">{tx.timeText}</span>
+                                                                <span className="text-slate-600">Date & Time:</span>
+                                                                <span className="font-mono text-slate-700">{tx.timeText}</span>
                                                             </div>
                                                         )}
                                                     </div>
@@ -1337,7 +1337,7 @@ export default function UserVendingHub() {
                                         <button
                                             type="button"
                                             onClick={() => setShowAllTransactions(prev => !prev)}
-                                            className="w-full py-2 px-3 rounded-xl bg-[#181A20] hover:bg-[#1E2329] border border-[#2B3139] text-[11px] font-extrabold uppercase tracking-wider text-[#F0B90B] cursor-pointer transition-colors"
+                                            className="w-full py-2 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-[11px] font-extrabold uppercase tracking-wider text-amber-700 cursor-pointer transition-colors"
                                         >
                                             {showAllTransactions
                                                 ? 'Show Less'
@@ -1346,9 +1346,9 @@ export default function UserVendingHub() {
                                     )}
                                 </>
                             ) : (
-                                <div className="py-2.5 px-2 text-xs font-medium text-[#848E9C] flex items-center justify-between gap-2 flex-wrap">
+                                <div className="py-2.5 px-2 text-xs font-medium text-slate-600 flex items-center justify-between gap-2 flex-wrap">
                                     <span>No recent transactions recorded yet.</span>
-                                    <span className="text-[11px] text-[#848E9C]">Completed orders appear here automatically.</span>
+                                    <span className="text-[11px] text-slate-600">Completed orders appear here automatically.</span>
                                 </div>
                             )}
                         </div>
@@ -1356,23 +1356,23 @@ export default function UserVendingHub() {
                 )}
             </section>
 
-            {/* Top Binance-Style Fiat Wallet & Funding Account Strip */}
-            <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-sm overflow-hidden">
-                <div className="px-4 sm:px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] text-[#EAECEF] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {/* Top Fiat Wallet & Funding Account Strip */}
+            <section className="mb-5 rounded-2xl bg-sky-50 border border-sky-300 shadow-sm overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 bg-sky-100/90 border-b border-sky-200 text-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                        <span className="p-2.5 rounded-xl bg-[#F0B90B]/15 border border-[#F0B90B]/40 text-[#F0B90B] shrink-0">
+                        <span className="p-2.5 rounded-xl bg-[#F0B90B]/20 border border-[#F0B90B]/40 text-amber-700 shrink-0">
                             <FiCreditCard size={20} />
                         </span>
                         <div>
                             <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-black uppercase tracking-widest text-[#F0B90B]">
+                                <span className="text-[11px] font-black uppercase tracking-widest text-amber-700">
                                     Fiat Wallet
                                 </span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0ECB81]/15 text-[#0ECB81] border border-[#0ECB81]/30">
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0ECB81]/15 text-emerald-800 border border-[#0ECB81]/35">
                                     Live Balance
                                 </span>
                             </div>
-                            <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono mt-0.5 text-[#EAECEF]">
+                            <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono mt-0.5 text-slate-900">
                                 ₦{Number(walletBalance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </div>
                         </div>
@@ -1383,7 +1383,7 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={() => navigate('/vending-team')}
-                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-[#F0B90B] text-[#0B0E11] hover:bg-[#FCD535] transition-colors cursor-pointer"
+                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-[#F0B90B] text-slate-900 hover:bg-[#FCD535] transition-colors cursor-pointer"
                             >
                                 Team Portal
                             </button>
@@ -1392,7 +1392,7 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={() => setShowModal(true)}
-                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-[#2B3139] text-[#EAECEF] hover:bg-[#363D47] border border-[#3B424C] transition-colors cursor-pointer"
+                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-sky-200 text-slate-900 hover:bg-sky-300/80 border border-sky-300 transition-colors cursor-pointer"
                             >
                                 Generate Account
                             </button>
@@ -1400,41 +1400,41 @@ export default function UserVendingHub() {
                     </div>
                 </div>
 
-                <div className="p-4 sm:p-5 bg-[#181A20] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="p-4 sm:p-5 bg-sky-50 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1">
-                        <div className="text-[11px] font-black uppercase tracking-widest text-[#F0B90B]">
+                        <div className="text-[11px] font-black uppercase tracking-widest text-amber-700">
                             Funding Account
                         </div>
                         <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="text-lg sm:text-xl font-black font-mono tracking-wider text-[#EAECEF]">
+                            <span className="text-lg sm:text-xl font-black font-mono tracking-wider text-slate-900">
                                 {virtualAccount?.accountNumber || 'Awaiting Account'}
                             </span>
                             {virtualAccount?.accountNumber && (
                                 <button
                                     type="button"
                                     onClick={handleCopyAccountNumber}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E2329] border border-[#2B3139] hover:border-[#F0B90B] text-xs font-bold text-[#F0B90B] cursor-pointer transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-100 border border-sky-300 hover:border-[#F0B90B] text-xs font-bold text-amber-700 cursor-pointer transition-colors"
                                 >
-                                    {copiedAccount ? <FiCheck size={13} className="text-[#0ECB81]" /> : <FiCopy size={13} />}
+                                    {copiedAccount ? <FiCheck size={13} className="text-emerald-700" /> : <FiCopy size={13} />}
                                     {copiedAccount ? 'Copied' : 'Copy'}
                                 </button>
                             )}
                         </div>
-                        <div className="flex items-center gap-2 flex-wrap text-xs font-bold text-[#848E9C] pt-0.5">
-                            <span className="px-2 py-0.5 rounded bg-[#1E2329] text-[#EAECEF] border border-[#2B3139]">
+                        <div className="flex items-center gap-2 flex-wrap text-xs font-bold text-slate-600 pt-0.5">
+                            <span className="px-2 py-0.5 rounded bg-sky-100 text-slate-800 border border-sky-300">
                                 {virtualAccount?.bankName || 'Paystack-Titan'}
                             </span>
-                            <span className="font-mono text-[#EAECEF]">
+                            <span className="font-mono text-slate-800">
                                 {accountHolderDisplay}
                             </span>
                         </div>
                     </div>
 
-                    <div className="md:text-right border-t md:border-t-0 pt-3 md:pt-0 border-[#2B3139]">
-                        <p className="text-xs sm:text-sm font-semibold text-[#EAECEF]">
+                    <div className="md:text-right border-t md:border-t-0 pt-3 md:pt-0 border-sky-200">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-900">
                             Transfer to your account to auto-credit wallet.
                         </p>
-                        <p className="text-[11px] text-[#848E9C] mt-0.5">
+                        <p className="text-[11px] text-slate-600 mt-0.5">
                             Instant automated settlement for mobile data orders
                         </p>
                     </div>
@@ -1444,15 +1444,15 @@ export default function UserVendingHub() {
             {isAgent && (
                 <div className={`mb-5 px-4 py-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${ui.card}`}>
                     <div className="flex items-start sm:items-center gap-3">
-                        <span className="p-2 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30 shrink-0">
+                        <span className="p-2 rounded-lg bg-[#F0B90B]/20 text-amber-700 border border-[#F0B90B]/40 shrink-0">
                             <FiGift size={16} />
                         </span>
                         <div className="text-xs">
-                            <div className="font-extrabold uppercase tracking-wider text-[#F0B90B]">
+                            <div className="font-extrabold uppercase tracking-wider text-amber-700">
                                 10% Agent Sales Bonus
                             </div>
                             <p className={`${ui.sub} mt-0.5 font-mono text-[11px]`}>
-                                Claimable: <strong className="text-[#EAECEF]">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                Claimable: <strong className="text-slate-900">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                                 {' • '}Earned: ₦{Number(bonusInfo.totalBonusEarned || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 {' • '}Claimed: ₦{Number(bonusInfo.totalBonusClaimed || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </p>
@@ -1464,8 +1464,8 @@ export default function UserVendingHub() {
                         disabled={claimingBonus || Number(bonusInfo.claimableBonus || 0) <= 0}
                         className={`px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors shrink-0 ${
                             Number(bonusInfo.claimableBonus || 0) > 0 && !claimingBonus
-                                ? 'bg-[#F0B90B] hover:bg-[#FCD535] text-[#0B0E11] cursor-pointer'
-                                : 'bg-[#1E2329] text-[#848E9C] cursor-not-allowed border border-[#2B3139]'
+                                ? 'bg-[#F0B90B] hover:bg-[#FCD535] text-slate-900 cursor-pointer'
+                                : 'bg-sky-100 text-slate-500 cursor-not-allowed border border-sky-300'
                         }`}
                     >
                         {claimingBonus
@@ -1489,10 +1489,10 @@ export default function UserVendingHub() {
                                 className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-lg text-xs font-extrabold uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-colors whitespace-nowrap shrink-0 ${
                                     isSelected
                                         ? `${n.color} ${n.border}`
-                                        : 'bg-[#181A20] text-[#EAECEF] border-[#2B3139] hover:bg-[#22262F]'
+                                        : 'bg-sky-50 text-slate-800 border-sky-300 hover:bg-sky-100'
                                 }`}
                             >
-                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-[#0B0E11]' : 'bg-[#F0B90B]'}`} />
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-slate-900' : 'bg-[#F0B90B]'}`} />
                                 {n.name}
                             </button>
                         );
@@ -1502,7 +1502,7 @@ export default function UserVendingHub() {
                 {currentNet.types && (
                     <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-xl border ${ui.card}`}>
                         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
-                            <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#F0B90B] flex items-center gap-1.5 shrink-0 pr-1">
+                            <span className="text-[11px] font-extrabold uppercase tracking-widest text-amber-700 flex items-center gap-1.5 shrink-0 pr-1">
                                 <FiLayers size={13} /> Channel:
                             </span>
                             {currentNet.types.map((t) => {
@@ -1515,15 +1515,15 @@ export default function UserVendingHub() {
                                         onClick={() => setSelectedDataType(t.id)}
                                         className={`px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                                             isActive
-                                                ? (t.activeClass || 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]')
+                                                ? (t.activeClass || 'bg-[#F0B90B] text-slate-900 border-[#F0B90B]')
                                                 : isRouteAvail
-                                                    ? 'bg-[#1E2329] text-[#EAECEF] border-[#2B3139] hover:border-[#F0B90B]/60'
-                                                    : 'bg-[#14171C] text-[#848E9C] border-[#2B3139]'
+                                                    ? 'bg-sky-100/80 text-slate-800 border-sky-300 hover:border-[#F0B90B]'
+                                                    : 'bg-sky-100/50 text-slate-500 border-sky-200'
                                         }`}
                                     >
                                         <span>{t.label}</span>
                                         {!isRouteAvail && (
-                                            <span className="text-[9px] font-bold normal-case px-1.5 py-0.5 rounded bg-[#2B3139] text-[#848E9C]">
+                                            <span className="text-[9px] font-bold normal-case px-1.5 py-0.5 rounded bg-sky-200 text-slate-700">
                                                 {t.reason || 'Not available'}
                                             </span>
                                         )}
@@ -1536,8 +1536,8 @@ export default function UserVendingHub() {
             </div>
 
             {!currentRouteStatus.available && (
-                <div className="mb-5 px-4 py-3 rounded-xl border border-[#F0B90B]/40 bg-[#F0B90B]/10 text-xs font-semibold text-[#FCD535] flex items-center gap-2.5">
-                    <FiShield className="text-[#F0B90B] shrink-0" size={15} />
+                <div className="mb-5 px-4 py-3 rounded-xl border border-[#F0B90B]/50 bg-[#F0B90B]/15 text-xs font-semibold text-amber-900 flex items-center gap-2.5">
+                    <FiShield className="text-amber-700 shrink-0" size={15} />
                     <span>
                         <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
                         {currentRouteStatus.reason || 'Not available'}
@@ -1545,21 +1545,21 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {/* Binance Golden Successful Banner */}
+            {/* Golden Successful Banner */}
             {isSuccessBanner && (
-                <div className="mb-5 px-5 py-4 rounded-xl bg-[#181A20] border border-[#F0B90B] shadow-md flex items-center justify-between gap-3">
+                <div className="mb-5 px-5 py-4 rounded-xl bg-sky-50 border border-[#F0B90B] shadow-md flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                        <span className="p-2 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/40 shrink-0">
+                        <span className="p-2 rounded-lg bg-[#F0B90B]/20 text-amber-700 border border-[#F0B90B]/40 shrink-0">
                             <FiCheckCircle size={20} />
                         </span>
-                        <span className="text-base sm:text-lg font-black tracking-wide text-[#F0B90B]">
+                        <span className="text-base sm:text-lg font-black tracking-wide text-amber-700">
                             Successful
                         </span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1 rounded-lg text-[#F0B90B] hover:bg-[#F0B90B]/10 cursor-pointer transition-colors"
+                        className="text-xs font-bold px-2.5 py-1 rounded-lg text-amber-700 hover:bg-[#F0B90B]/15 cursor-pointer transition-colors"
                         title="Dismiss"
                     >
                         ✕
@@ -1568,15 +1568,15 @@ export default function UserVendingHub() {
             )}
 
             {isErrorBanner && (
-                <div className="mb-5 px-4 py-3 rounded-xl border border-[#F6465D]/40 bg-[#F6465D]/10 text-xs font-bold text-[#F6465D] flex items-center justify-between gap-3">
+                <div className="mb-5 px-4 py-3 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-700 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                        <FiZap size={15} className="text-[#F6465D] shrink-0" />
+                        <FiZap size={15} className="text-rose-700 shrink-0" />
                         <span>{vendingStatus.replace(/^❌\s*/, '')}</span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1 rounded hover:bg-[#F6465D]/20 cursor-pointer"
+                        className="text-xs font-bold px-2.5 py-1 rounded hover:bg-rose-100 cursor-pointer"
                     >
                         ✕
                     </button>
@@ -1620,21 +1620,21 @@ export default function UserVendingHub() {
 
             {/* Recipient Confirmation Modal */}
             {pendingPurchaseEvent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
-                    <div className="w-full max-w-md rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-2xl overflow-hidden">
-                        <div className="px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] text-[#EAECEF] flex items-start justify-between gap-3">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-sky-950/40 backdrop-blur-xs">
+                    <div className="w-full max-w-md rounded-2xl bg-sky-50 border border-sky-300 shadow-2xl overflow-hidden">
+                        <div className="px-6 py-4 bg-sky-100/90 border-b border-sky-200 text-slate-900 flex items-start justify-between gap-3">
                             <div>
-                                <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30">
+                                <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#F0B90B]/20 text-amber-800 border border-[#F0B90B]/40">
                                     <FiSmartphone size={11} /> Confirm Recipient Number
                                 </div>
-                                <h3 className="text-lg font-black tracking-tight mt-1.5 text-[#EAECEF]">
+                                <h3 className="text-lg font-black tracking-tight mt-1.5 text-slate-900">
                                     Verify Number Before Delivery
                                 </h3>
                             </div>
                             <button
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
-                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-[#848E9C] hover:bg-[#2B3139] hover:text-[#EAECEF]"
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-slate-600 hover:bg-sky-200 hover:text-slate-900"
                                 title="Cancel"
                             >
                                 ✕
@@ -1642,19 +1642,19 @@ export default function UserVendingHub() {
                         </div>
 
                         <div className="p-6 space-y-5">
-                            <p className="text-xs text-[#848E9C] leading-relaxed">
+                            <p className="text-xs text-slate-600 leading-relaxed">
                                 Check that the recipient phone number below is accurate or edit it before proceeding.
                             </p>
 
-                            <div className="rounded-xl border border-[#2B3139] bg-[#1E2329] p-4 sm:p-5 space-y-3">
+                            <div className="rounded-xl border border-sky-300 bg-sky-100/80 p-4 sm:p-5 space-y-3">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-black uppercase tracking-widest text-[#F0B90B]">
+                                    <span className="text-[11px] font-black uppercase tracking-widest text-amber-700">
                                         Recipient Phone ({currentNet.name})
                                     </span>
                                     <button
                                         type="button"
                                         onClick={() => setIsEditingConfirmPhone(prev => !prev)}
-                                        className="text-xs font-extrabold text-[#F0B90B] hover:text-[#FCD535] underline underline-offset-4 cursor-pointer"
+                                        className="text-xs font-extrabold text-amber-700 hover:text-amber-800 underline underline-offset-4 cursor-pointer"
                                     >
                                         {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
                                     </button>
@@ -1667,10 +1667,10 @@ export default function UserVendingHub() {
                                         onChange={(e) => setConfirmPhoneValue(e.target.value)}
                                         placeholder="08012345678"
                                         autoFocus
-                                        className="w-full rounded-xl border border-[#2B3139] bg-[#181A20] px-4 py-3 text-2xl sm:text-3xl font-black font-mono tracking-wider text-[#EAECEF] outline-none focus:border-[#F0B90B] focus:ring-2 focus:ring-[#F0B90B]/20"
+                                        className="w-full rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-2xl sm:text-3xl font-black font-mono tracking-wider text-slate-900 outline-none focus:border-[#F0B90B] focus:ring-2 focus:ring-[#F0B90B]/25"
                                     />
                                 ) : (
-                                    <div className="text-2xl sm:text-3xl font-black font-mono tracking-wider break-all py-1 text-[#EAECEF]">
+                                    <div className="text-2xl sm:text-3xl font-black font-mono tracking-wider break-all py-1 text-slate-900">
                                         {confirmPhoneValue || '—'}
                                     </div>
                                 )}
@@ -1680,7 +1680,7 @@ export default function UserVendingHub() {
                                 <button
                                     type="button"
                                     onClick={handleCancelPhoneConfirm}
-                                    className="w-full py-3 px-4 rounded-xl border border-[#2B3139] bg-[#1E2329] hover:bg-[#2B3139] text-[#EAECEF] text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
+                                    className="w-full py-3 px-4 rounded-xl border border-sky-300 bg-sky-100 hover:bg-sky-200 text-slate-900 text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
                                 >
                                     Cancel
                                 </button>
@@ -1688,7 +1688,7 @@ export default function UserVendingHub() {
                                     type="button"
                                     onClick={handleConfirmPhoneAndProceed}
                                     disabled={vendingStatus === 'PROCESSING'}
-                                    className="w-full py-3 px-4 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] disabled:opacity-60 text-[#0B0E11] text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
+                                    className="w-full py-3 px-4 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] disabled:opacity-60 text-slate-900 text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
                                 >
                                     {vendingStatus === 'PROCESSING' ? 'Processing...' : 'Proceed'}
                                 </button>
