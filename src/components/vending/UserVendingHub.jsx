@@ -996,6 +996,37 @@ export default function UserVendingHub() {
 
     return (
         <div className={`max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
+            {/* Top Green Successful Banner on Successful Purchase */}
+            {isSuccessBanner && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="mb-5 px-4 sm:px-6 py-4 rounded-2xl bg-gradient-to-r from-emerald-50 via-emerald-100/90 to-teal-50 border border-emerald-400/80 shadow-md flex items-center justify-between gap-3"
+                >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                        <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white shadow-xs flex items-center justify-center shrink-0">
+                            <FiCheckCircle size={20} />
+                        </span>
+                        <div className="min-w-0">
+                            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
+                                Verified Settlement
+                            </div>
+                            <span className="text-base sm:text-lg font-black tracking-wide text-emerald-950">
+                                Successful
+                            </span>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setVendingStatus('')}
+                        className="text-xs font-bold px-2.5 py-1.5 rounded-lg text-emerald-800 hover:bg-emerald-200/70 cursor-pointer transition-colors shrink-0"
+                        title="Dismiss"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
             {/* Compact, Expandable, Menu-Able, Selectable & On/Off Transactions Details */}
             <section className="mb-5 rounded-2xl bg-sky-50 border border-sky-300 shadow-sm overflow-hidden">
                 <div className={`px-4 sm:px-5 py-3 bg-sky-100/90 ${txDetailsEnabled ? 'border-b border-sky-200' : ''} flex items-center justify-between gap-2`}>
@@ -1542,28 +1573,6 @@ export default function UserVendingHub() {
                         <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
                         {currentRouteStatus.reason || 'Not available'}
                     </span>
-                </div>
-            )}
-
-            {/* Golden Successful Banner */}
-            {isSuccessBanner && (
-                <div className="mb-5 px-5 py-4 rounded-xl bg-sky-50 border border-[#F0B90B] shadow-md flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                        <span className="p-2 rounded-lg bg-[#F0B90B]/20 text-amber-700 border border-[#F0B90B]/40 shrink-0">
-                            <FiCheckCircle size={20} />
-                        </span>
-                        <span className="text-base sm:text-lg font-black tracking-wide text-amber-700">
-                            Successful
-                        </span>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1 rounded-lg text-amber-700 hover:bg-[#F0B90B]/15 cursor-pointer transition-colors"
-                        title="Dismiss"
-                    >
-                        ✕
-                    </button>
                 </div>
             )}
 
