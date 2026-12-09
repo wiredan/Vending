@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { FiZap, FiLayers, FiCheckCircle, FiGift, FiSmartphone, FiCopy, FiCheck, FiCreditCard, FiShield, FiList, FiRefreshCw } from 'react-icons/fi';
-import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
 import { vendingCache } from '../../utils/vendingCache';
@@ -1096,19 +1095,8 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div className="lg:col-span-4">
-                    <VendingWalletCard
-                        cardBg={ui.card}
-                        innerCardBg={ui.inner}
-                        textSub={ui.sub}
-                        isWhite={isW}
-                        walletBalance={walletBalance}
-                        virtualAccount={virtualAccount}
-                        onOpenModal={() => setShowModal(true)}
-                    />
-                </div>
-                <div className="lg:col-span-8">
+            <div className="grid grid-cols-1 gap-5 items-start">
+                <div>
                     <VendingFormTab
                         cardBg={ui.card}
                         innerCardBg={ui.inner}
