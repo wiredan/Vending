@@ -197,7 +197,7 @@ async function fetchNetworkPackages(network, dataType, memoryCache) {
 
 function buildUiTheme() {
     return {
-        bg: 'bg-[#0B0E11] text-[#EAECEF] border border-[#2B3139]',
+        bg: 'bg-gradient-to-br from-sky-50 via-sky-100/75 to-sky-50 text-[#EAECEF] border border-sky-200',
         border: 'border-[#2B3139]',
         card: 'bg-[#181A20] border-[#2B3139] shadow-sm',
         inner: 'bg-[#1E2329] border-[#2B3139]',
