@@ -287,6 +287,7 @@ export default function UserVendingHub() {
     const [virtualAccount, setVirtualAccount] = useState(() => extractUserVirtualAccount(user) || vendingCache.get('va', null, rawUserId));
     const [copiedAccount, setCopiedAccount] = useState(false);
     const [copiedTxId, setCopiedTxId] = useState('');
+    const [txDetailsEnabled, setTxDetailsEnabled] = useState(() => Boolean(vendingCache.get('tx_details_enabled', true, rawUserId)));
     const [expandedTxIds, setExpandedTxIds] = useState(() => new Set());
     const [selectedTxIds, setSelectedTxIds] = useState(() => new Set());
     const [showAllTransactions, setShowAllTransactions] = useState(false);
@@ -328,6 +329,14 @@ export default function UserVendingHub() {
     useEffect(() => {
         setActiveTab('data');
     }, [activeTab]);
+
+    useEffect(() => {
+        vendingCache.set('tx_details_enabled', txDetailsEnabled, rawUserId);
+        if (!txDetailsEnabled) {
+            setShowHeaderMenu(false);
+            setOpenRowMenuId('');
+        }
+    }, [txDetailsEnabled, rawUserId]);
 
     useEffect(() => {
         const handleOutsideClick = (event) => {
@@ -951,9 +960,9 @@ export default function UserVendingHub() {
 
     return (
         <div className={`max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
-            {/* Compact, Expandable, Menu-Able & Selectable Transactions Details */}
+            {/* Compact, Expandable, Menu-Able, Selectable & On/Off Transactions Details */}
             <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-lg overflow-hidden">
-                <div className="px-4 sm:px-5 py-3.5 bg-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-2">
+                <div className={`px-4 sm:px-5 py-3 bg-[#1E2329] ${txDetailsEnabled ? 'border-b border-[#2B3139]' : ''} flex items-center justify-between gap-2`}>
                     <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-8 h-8 rounded-lg bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/35 flex items-center justify-center shrink-0">
                             <FiList size={15} />
@@ -969,305 +978,346 @@ export default function UserVendingHub() {
                                     </span>
                                 )}
                             </div>
-                            <p className="text-[11px] font-medium text-[#848E9C] truncate">
-                                All-time data & wallet activity • {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
-                            </p>
+                            {txDetailsEnabled && (
+                                <p className="text-[11px] font-medium text-[#848E9C] truncate">
+                                    All-time data & wallet activity • {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
+                                </p>
+                            )}
                         </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0" ref={headerMenuRef}>
+                        {/* On / Off Toggle Switch */}
                         <button
                             type="button"
-                            onClick={fetchTransactionDetails}
-                            disabled={loadingTransactions}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] disabled:opacity-60 text-[11px] font-bold text-[#F0B90B] cursor-pointer transition-colors"
-                            title="Refresh Transactions"
+                            role="switch"
+                            aria-checked={txDetailsEnabled}
+                            onClick={() => setTxDetailsEnabled(prev => !prev)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors ${
+                                txDetailsEnabled
+                                    ? 'bg-[#0ECB81]/15 border-[#0ECB81]/40 text-[#0ECB81]'
+                                    : 'bg-[#181A20] border-[#2B3139] text-[#848E9C] hover:text-[#EAECEF]'
+                            }`}
+                            title="Toggle Transactions Details On or Off"
                         >
-                            <FiRefreshCw size={11} className={loadingTransactions ? 'animate-spin' : ''} />
-                            <span className="hidden xs:inline sm:inline">{loadingTransactions ? 'Syncing' : 'Refresh'}</span>
+                            <span>{txDetailsEnabled ? 'On' : 'Off'}</span>
+                            <span className={`w-6 h-3.5 rounded-full p-0.5 flex items-center transition-colors ${
+                                txDetailsEnabled ? 'bg-[#0ECB81] justify-end' : 'bg-[#2B3139] justify-start'
+                            }`}>
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#0B0E11]" />
+                            </span>
                         </button>
 
-                        <div className="relative">
-                            <button
-                                type="button"
-                                onClick={() => setShowHeaderMenu(prev => !prev)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B]/70 text-[11px] font-bold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer transition-colors"
-                                aria-label="Transactions Menu"
-                                title="Transactions Menu"
-                            >
-                                <FiSliders size={12} className="text-[#F0B90B]" />
-                                <FiMoreVertical size={12} />
-                            </button>
+                        {txDetailsEnabled && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={fetchTransactionDetails}
+                                    disabled={loadingTransactions}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] disabled:opacity-60 text-[11px] font-bold text-[#F0B90B] cursor-pointer transition-colors"
+                                    title="Refresh Transactions"
+                                >
+                                    <FiRefreshCw size={11} className={loadingTransactions ? 'animate-spin' : ''} />
+                                    <span className="hidden sm:inline">{loadingTransactions ? 'Syncing' : 'Refresh'}</span>
+                                </button>
 
-                            {showHeaderMenu && (
-                                <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#1E2329] border border-[#323A46] shadow-2xl py-1.5 z-30 text-xs">
+                                <div className="relative">
                                     <button
                                         type="button"
-                                        onClick={() => {
-                                            setSortOrder(prev => (prev === 'newest' ? 'oldest' : 'newest'));
-                                            setShowHeaderMenu(false);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                        onClick={() => setShowHeaderMenu(prev => !prev)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B]/70 text-[11px] font-bold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                        aria-label="Transactions Menu"
+                                        title="Transactions Menu"
                                     >
-                                        <span>Sort: {sortOrder === 'newest' ? 'Oldest First' : 'Newest First'}</span>
-                                        {sortOrder === 'newest' ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />}
+                                        <FiSliders size={12} className="text-[#F0B90B]" />
+                                        <FiMoreVertical size={12} />
                                     </button>
+
+                                    {showHeaderMenu && (
+                                        <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#1E2329] border border-[#323A46] shadow-2xl py-1.5 z-30 text-xs">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSortOrder(prev => (prev === 'newest' ? 'oldest' : 'newest'));
+                                                    setShowHeaderMenu(false);
+                                                }}
+                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                            >
+                                                <span>Sort: {sortOrder === 'newest' ? 'Oldest First' : 'Newest First'}</span>
+                                                {sortOrder === 'newest' ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />}
+                                            </button>
+                                            {sortedTransactions.length > COMPACT_PREVIEW_LIMIT && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setShowAllTransactions(prev => !prev);
+                                                        setShowHeaderMenu(false);
+                                                    }}
+                                                    className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                >
+                                                    <span>{showAllTransactions ? `Show Top ${COMPACT_PREVIEW_LIMIT}` : `Show All (${sortedTransactions.length})`}</span>
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    handleExpandCollapseAllVisible();
+                                                    setShowHeaderMenu(false);
+                                                }}
+                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                            >
+                                                <span>
+                                                    {visibleTransactions.length > 0 && visibleTransactions.every(tx => expandedTxIds.has(tx.id))
+                                                        ? 'Collapse All Rows'
+                                                        : 'Expand All Rows'}
+                                                </span>
+                                            </button>
+                                            {visibleTransactions.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        handleToggleSelectAllVisible();
+                                                        setShowHeaderMenu(false);
+                                                    }}
+                                                    className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                >
+                                                    <span>{allVisibleSelected ? 'Deselect Visible' : 'Select Visible'}</span>
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setTxDetailsEnabled(false);
+                                                    setShowHeaderMenu(false);
+                                                }}
+                                                className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#F6465D] hover:bg-[#262C34] cursor-pointer"
+                                            >
+                                                <span>Turn Section Off</span>
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </div>
+
+                {txDetailsEnabled && (
+                    <>
+                        {/* Selection Toolbar when 1+ rows are selected */}
+                        {selectedTxIds.size > 0 && (
+                            <div className="px-4 py-2 bg-[#F0B90B]/10 border-b border-[#F0B90B]/30 flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold text-[#F0B90B]">
+                                    {selectedTxIds.size} selected
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleCopySelectedIds}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0B90B] text-[#0B0E11] font-extrabold text-[11px] cursor-pointer hover:bg-[#FCD535]"
+                                    >
+                                        {copiedTxId === '__selected_ids__' ? <FiCheck size={12} /> : <FiCopy size={12} />}
+                                        <span>{copiedTxId === '__selected_ids__' ? 'IDs Copied' : 'Copy IDs'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedTxIds(new Set())}
+                                        className="px-2.5 py-1 rounded-lg bg-[#181A20] border border-[#2B3139] text-[#C5CCD6] hover:text-[#EAECEF] text-[11px] font-bold cursor-pointer"
+                                    >
+                                        Clear
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="p-2.5 sm:p-3.5 space-y-1.5 bg-[#15171C]">
+                            {visibleTransactions.length > 0 ? (
+                                <>
+                                    {visibleTransactions.map((tx) => {
+                                        const isCompleted = /complete|success|paid|delivered/i.test(tx.status);
+                                        const isCopiedId = copiedTxId === `id:${tx.id}`;
+                                        const isExpanded = expandedTxIds.has(tx.id);
+                                        const isSelected = selectedTxIds.has(tx.id);
+                                        const isMenuOpen = openRowMenuId === tx.id;
+
+                                        return (
+                                            <div
+                                                key={tx.id}
+                                                data-tx-menu={tx.id}
+                                                className={`rounded-xl border transition-all overflow-visible ${
+                                                    isSelected
+                                                        ? 'bg-[#1D2129] border-[#F0B90B]/70'
+                                                        : 'bg-[#181A20] border-[#2B3139] hover:border-[#3A424E]'
+                                                }`}
+                                            >
+                                                <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+                                                    {/* Selectable Checkbox */}
+                                                    <label className="inline-flex items-center justify-center cursor-pointer shrink-0">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isSelected}
+                                                            onChange={() => handleToggleSelectTx(tx.id)}
+                                                            aria-label={`Select transaction ${tx.id}`}
+                                                            className="w-4 h-4 rounded accent-[#F0B90B] cursor-pointer"
+                                                        />
+                                                    </label>
+
+                                                    {/* Expandable Row Summary Trigger */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleExpandTx(tx.id)}
+                                                        className="min-w-0 flex-1 text-left flex items-center gap-2 cursor-pointer group"
+                                                    >
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                                <span className="text-xs sm:text-sm font-bold text-[#EAECEF] truncate">
+                                                                    {tx.title}
+                                                                </span>
+                                                                {tx.network && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/30 text-[9px] font-black uppercase tracking-wider shrink-0">
+                                                                        {tx.network}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#848E9C] mt-0.5 truncate">
+                                                                {tx.phone && <span className="truncate">{tx.phone}</span>}
+                                                                {tx.phone && tx.timeText && <span>•</span>}
+                                                                {tx.timeText && <span className="truncate">{tx.timeText}</span>}
+                                                            </div>
+                                                        </div>
+                                                        <span className="w-6 h-6 rounded-lg bg-[#1E2329] border border-[#2B3139] group-hover:border-[#F0B90B]/60 flex items-center justify-center text-[#848E9C] group-hover:text-[#F0B90B] shrink-0 transition-colors">
+                                                            {isExpanded ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
+                                                        </span>
+                                                    </button>
+
+                                                    {/* Amount, Status & Row Menu */}
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <div className="text-right">
+                                                            <div className="text-xs sm:text-sm font-mono font-black text-[#EAECEF] tabular-nums">
+                                                                {tx.amountText}
+                                                            </div>
+                                                            <span
+                                                                className={`inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${
+                                                                    isCompleted
+                                                                        ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
+                                                                        : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
+                                                                }`}
+                                                            >
+                                                                {tx.status}
+                                                            </span>
+                                                        </div>
+
+                                                        <div className="relative">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setOpenRowMenuId(prev => (prev === tx.id ? '' : tx.id))}
+                                                                className="w-7 h-7 rounded-lg bg-[#1E2329] hover:bg-[#272D36] border border-[#2B3139] hover:border-[#F0B90B]/60 flex items-center justify-center text-[#C5CCD6] hover:text-[#F0B90B] cursor-pointer transition-colors"
+                                                                aria-label="Transaction Actions"
+                                                                title="Transaction Actions"
+                                                            >
+                                                                <FiMoreVertical size={13} />
+                                                            </button>
+
+                                                            {isMenuOpen && (
+                                                                <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-[#1E2329] border border-[#323A46] shadow-2xl py-1 z-30 text-xs">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            handleCopyText(tx.id, `id:${tx.id}`);
+                                                                            setOpenRowMenuId('');
+                                                                        }}
+                                                                        className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                                    >
+                                                                        <span>{isCopiedId ? 'ID Copied!' : 'Copy Transaction ID'}</span>
+                                                                        {isCopiedId ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
+                                                                    </button>
+                                                                    {tx.phone && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                handleCopyText(tx.phone, `phone:${tx.id}`);
+                                                                                setOpenRowMenuId('');
+                                                                            }}
+                                                                            className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                                        >
+                                                                            <span>Copy Recipient</span>
+                                                                            <FiSmartphone size={12} />
+                                                                        </button>
+                                                                    )}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            handleToggleExpandTx(tx.id);
+                                                                            setOpenRowMenuId('');
+                                                                        }}
+                                                                        className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                                                    >
+                                                                        <span>{isExpanded ? 'Hide Details' : 'View Full Details'}</span>
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Expandable Full Details */}
+                                                {isExpanded && (
+                                                    <div className="px-3.5 py-2.5 bg-[#1E2329]/85 border-t border-[#2B3139] rounded-b-xl text-xs space-y-1.5">
+                                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                            <span className="text-[#848E9C]">Transaction ID:</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleCopyText(tx.id, `id:${tx.id}`)}
+                                                                className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer break-all text-left"
+                                                                title="Copy Transaction ID"
+                                                            >
+                                                                <span>{tx.id}</span>
+                                                                {isCopiedId ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
+                                                            </button>
+                                                        </div>
+                                                        {tx.phone && (
+                                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                <span className="text-[#848E9C]">Recipient:</span>
+                                                                <span className="font-mono font-semibold text-[#EAECEF]">{tx.phone}</span>
+                                                            </div>
+                                                        )}
+                                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                            <span className="text-[#848E9C]">Package / Activity:</span>
+                                                            <span className="font-semibold text-[#EAECEF] text-right">{tx.title}</span>
+                                                        </div>
+                                                        {tx.timeText && (
+                                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                                <span className="text-[#848E9C]">Date & Time:</span>
+                                                                <span className="font-mono text-[#C5CCD6]">{tx.timeText}</span>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+
                                     {sortedTransactions.length > COMPACT_PREVIEW_LIMIT && (
                                         <button
                                             type="button"
-                                            onClick={() => {
-                                                setShowAllTransactions(prev => !prev);
-                                                setShowHeaderMenu(false);
-                                            }}
-                                            className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
+                                            onClick={() => setShowAllTransactions(prev => !prev)}
+                                            className="w-full py-2 px-3 rounded-xl bg-[#181A20] hover:bg-[#1E2329] border border-[#2B3139] text-[11px] font-extrabold uppercase tracking-wider text-[#F0B90B] cursor-pointer transition-colors"
                                         >
-                                            <span>{showAllTransactions ? `Show Top ${COMPACT_PREVIEW_LIMIT}` : `Show All (${sortedTransactions.length})`}</span>
+                                            {showAllTransactions
+                                                ? 'Show Less'
+                                                : `View All ${sortedTransactions.length} Transactions`}
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            handleExpandCollapseAllVisible();
-                                            setShowHeaderMenu(false);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
-                                    >
-                                        <span>
-                                            {visibleTransactions.length > 0 && visibleTransactions.every(tx => expandedTxIds.has(tx.id))
-                                                ? 'Collapse All Rows'
-                                                : 'Expand All Rows'}
-                                        </span>
-                                    </button>
-                                    {visibleTransactions.length > 0 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                handleToggleSelectAllVisible();
-                                                setShowHeaderMenu(false);
-                                            }}
-                                            className="w-full px-3.5 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
-                                        >
-                                            <span>{allVisibleSelected ? 'Deselect Visible' : 'Select Visible'}</span>
-                                        </button>
-                                    )}
+                                </>
+                            ) : (
+                                <div className="py-2.5 px-2 text-xs font-medium text-[#848E9C] flex items-center justify-between gap-2 flex-wrap">
+                                    <span>No recent transactions recorded yet.</span>
+                                    <span className="text-[11px] text-[#848E9C]">Completed orders appear here automatically.</span>
                                 </div>
                             )}
                         </div>
-                    </div>
-                </div>
-
-                {/* Selection Toolbar when 1+ rows are selected */}
-                {selectedTxIds.size > 0 && (
-                    <div className="px-4 py-2 bg-[#F0B90B]/10 border-b border-[#F0B90B]/30 flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[#F0B90B]">
-                            {selectedTxIds.size} selected
-                        </span>
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={handleCopySelectedIds}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0B90B] text-[#0B0E11] font-extrabold text-[11px] cursor-pointer hover:bg-[#FCD535]"
-                            >
-                                {copiedTxId === '__selected_ids__' ? <FiCheck size={12} /> : <FiCopy size={12} />}
-                                <span>{copiedTxId === '__selected_ids__' ? 'IDs Copied' : 'Copy IDs'}</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setSelectedTxIds(new Set())}
-                                className="px-2.5 py-1 rounded-lg bg-[#181A20] border border-[#2B3139] text-[#C5CCD6] hover:text-[#EAECEF] text-[11px] font-bold cursor-pointer"
-                            >
-                                Clear
-                            </button>
-                        </div>
-                    </div>
+                    </>
                 )}
-
-                <div className="p-2.5 sm:p-3.5 space-y-1.5 bg-[#15171C]">
-                    {visibleTransactions.length > 0 ? (
-                        <>
-                            {visibleTransactions.map((tx) => {
-                                const isCompleted = /complete|success|paid|delivered/i.test(tx.status);
-                                const isCopiedId = copiedTxId === `id:${tx.id}`;
-                                const isExpanded = expandedTxIds.has(tx.id);
-                                const isSelected = selectedTxIds.has(tx.id);
-                                const isMenuOpen = openRowMenuId === tx.id;
-
-                                return (
-                                    <div
-                                        key={tx.id}
-                                        data-tx-menu={tx.id}
-                                        className={`rounded-xl border transition-all overflow-visible ${
-                                            isSelected
-                                                ? 'bg-[#1D2129] border-[#F0B90B]/70'
-                                                : 'bg-[#181A20] border-[#2B3139] hover:border-[#3A424E]'
-                                        }`}
-                                    >
-                                        <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-                                            {/* Selectable Checkbox */}
-                                            <label className="inline-flex items-center justify-center cursor-pointer shrink-0">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={isSelected}
-                                                    onChange={() => handleToggleSelectTx(tx.id)}
-                                                    aria-label={`Select transaction ${tx.id}`}
-                                                    className="w-4 h-4 rounded accent-[#F0B90B] cursor-pointer"
-                                                />
-                                            </label>
-
-                                            {/* Expandable Row Summary Trigger */}
-                                            <button
-                                                type="button"
-                                                onClick={() => handleToggleExpandTx(tx.id)}
-                                                className="min-w-0 flex-1 text-left flex items-center gap-2 cursor-pointer group"
-                                            >
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="flex items-center gap-1.5 min-w-0">
-                                                        <span className="text-xs sm:text-sm font-bold text-[#EAECEF] truncate">
-                                                            {tx.title}
-                                                        </span>
-                                                        {tx.network && (
-                                                            <span className="px-1.5 py-0.5 rounded bg-[#F0B90B]/12 text-[#F0B90B] border border-[#F0B90B]/30 text-[9px] font-black uppercase tracking-wider shrink-0">
-                                                                {tx.network}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#848E9C] mt-0.5 truncate">
-                                                        {tx.phone && <span className="truncate">{tx.phone}</span>}
-                                                        {tx.phone && tx.timeText && <span>•</span>}
-                                                        {tx.timeText && <span className="truncate">{tx.timeText}</span>}
-                                                    </div>
-                                                </div>
-                                                <span className="w-6 h-6 rounded-lg bg-[#1E2329] border border-[#2B3139] group-hover:border-[#F0B90B]/60 flex items-center justify-center text-[#848E9C] group-hover:text-[#F0B90B] shrink-0 transition-colors">
-                                                    {isExpanded ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
-                                                </span>
-                                            </button>
-
-                                            {/* Amount, Status & Row Menu */}
-                                            <div className="flex items-center gap-2 shrink-0">
-                                                <div className="text-right">
-                                                    <div className="text-xs sm:text-sm font-mono font-black text-[#EAECEF] tabular-nums">
-                                                        {tx.amountText}
-                                                    </div>
-                                                    <span
-                                                        className={`inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${
-                                                            isCompleted
-                                                                ? 'bg-[#0ECB81]/15 text-[#0ECB81] border-[#0ECB81]/35'
-                                                                : 'bg-[#F0B90B]/15 text-[#F0B90B] border-[#F0B90B]/35'
-                                                        }`}
-                                                    >
-                                                        {tx.status}
-                                                    </span>
-                                                </div>
-
-                                                <div className="relative">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setOpenRowMenuId(prev => (prev === tx.id ? '' : tx.id))}
-                                                        className="w-7 h-7 rounded-lg bg-[#1E2329] hover:bg-[#272D36] border border-[#2B3139] hover:border-[#F0B90B]/60 flex items-center justify-center text-[#C5CCD6] hover:text-[#F0B90B] cursor-pointer transition-colors"
-                                                        aria-label="Transaction Actions"
-                                                        title="Transaction Actions"
-                                                    >
-                                                        <FiMoreVertical size={13} />
-                                                    </button>
-
-                                                    {isMenuOpen && (
-                                                        <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-[#1E2329] border border-[#323A46] shadow-2xl py-1 z-30 text-xs">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    handleCopyText(tx.id, `id:${tx.id}`);
-                                                                    setOpenRowMenuId('');
-                                                                }}
-                                                                className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
-                                                            >
-                                                                <span>{isCopiedId ? 'ID Copied!' : 'Copy Transaction ID'}</span>
-                                                                {isCopiedId ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
-                                                            </button>
-                                                            {tx.phone && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        handleCopyText(tx.phone, `phone:${tx.id}`);
-                                                                        setOpenRowMenuId('');
-                                                                    }}
-                                                                    className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
-                                                                >
-                                                                    <span>Copy Recipient</span>
-                                                                    <FiSmartphone size={12} />
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    handleToggleExpandTx(tx.id);
-                                                                    setOpenRowMenuId('');
-                                                                }}
-                                                                className="w-full px-3 py-2 text-left flex items-center justify-between text-[#EAECEF] hover:bg-[#262C34] hover:text-[#F0B90B] cursor-pointer"
-                                                            >
-                                                                <span>{isExpanded ? 'Hide Details' : 'View Full Details'}</span>
-                                                            </button>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* Expandable Full Details */}
-                                        {isExpanded && (
-                                            <div className="px-3.5 py-2.5 bg-[#1E2329]/85 border-t border-[#2B3139] rounded-b-xl text-xs space-y-1.5">
-                                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                    <span className="text-[#848E9C]">Transaction ID:</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleCopyText(tx.id, `id:${tx.id}`)}
-                                                        className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#EAECEF] hover:text-[#F0B90B] cursor-pointer break-all text-left"
-                                                        title="Copy Transaction ID"
-                                                    >
-                                                        <span>{tx.id}</span>
-                                                        {isCopiedId ? <FiCheck size={12} className="text-[#0ECB81]" /> : <FiCopy size={12} />}
-                                                    </button>
-                                                </div>
-                                                {tx.phone && (
-                                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                        <span className="text-[#848E9C]">Recipient:</span>
-                                                        <span className="font-mono font-semibold text-[#EAECEF]">{tx.phone}</span>
-                                                    </div>
-                                                )}
-                                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                    <span className="text-[#848E9C]">Package / Activity:</span>
-                                                    <span className="font-semibold text-[#EAECEF] text-right">{tx.title}</span>
-                                                </div>
-                                                {tx.timeText && (
-                                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                                        <span className="text-[#848E9C]">Date & Time:</span>
-                                                        <span className="font-mono text-[#C5CCD6]">{tx.timeText}</span>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-
-                            {sortedTransactions.length > COMPACT_PREVIEW_LIMIT && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowAllTransactions(prev => !prev)}
-                                    className="w-full py-2 px-3 rounded-xl bg-[#181A20] hover:bg-[#1E2329] border border-[#2B3139] text-[11px] font-extrabold uppercase tracking-wider text-[#F0B90B] cursor-pointer transition-colors"
-                                >
-                                    {showAllTransactions
-                                        ? 'Show Less'
-                                        : `View All ${sortedTransactions.length} Transactions`}
-                                </button>
-                            )}
-                        </>
-                    ) : (
-                        <div className="py-2.5 px-2 text-xs font-medium text-[#848E9C] flex items-center justify-between gap-2 flex-wrap">
-                            <span>No recent transactions recorded yet.</span>
-                            <span className="text-[11px] text-[#848E9C]">Completed orders appear here automatically.</span>
-                        </div>
-                    )}
-                </div>
             </section>
 
             {/* Top Binance-Style Fiat Wallet & Funding Account Strip */}
