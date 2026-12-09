@@ -12,42 +12,42 @@ const NETWORKS = [
     {
         id: 'mtn',
         name: 'MTN',
-        color: 'bg-sky-700 text-white border-sky-700',
-        border: 'border-sky-700',
+        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        border: 'border-[#F0B90B]',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
-            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
-            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
+            { id: 'share', label: 'Data Share', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
+            { id: 'sme', label: 'SME', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
         ]
     },
     {
         id: 'glo',
         name: 'GLO',
-        color: 'bg-sky-700 text-white border-sky-700',
-        border: 'border-sky-700',
+        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        border: 'border-[#F0B90B]',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
         ]
     },
     {
         id: 'airtel',
         name: 'Airtel',
-        color: 'bg-sky-700 text-white border-sky-700',
-        border: 'border-sky-700',
+        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        border: 'border-[#F0B90B]',
         types: [
-            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
+            { id: 'gifting', label: 'Gifting', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
         ]
     },
     {
         id: '9mobile',
         name: '9mobile',
-        color: 'bg-sky-700 text-white border-sky-700',
-        border: 'border-sky-700',
+        color: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]',
+        border: 'border-[#F0B90B]',
         types: [
-            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' },
-            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-sky-700 text-white border-sky-700' }
+            { id: 'cg', label: 'Corporate CG', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' },
+            { id: 'data', label: 'Standard Data', available: true, activeClass: 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]' }
         ]
     }
 ];
@@ -195,21 +195,15 @@ async function fetchNetworkPackages(network, dataType, memoryCache) {
     return sameNetCached.length > 0 ? sameNetCached : (Array.isArray(primary) ? primary : []);
 }
 
-function buildUiTheme(isBrown) {
+function buildUiTheme() {
     return {
-        bg: isBrown
-            ? 'bg-sky-50 text-slate-900 border border-sky-200'
-            : 'bg-sky-50/95 text-slate-900 border border-sky-200',
-        border: isBrown ? 'border-sky-200' : 'border-sky-200',
-        card: isBrown
-            ? 'bg-white border-sky-200 shadow-2xs'
-            : 'bg-white border-sky-200 shadow-2xs',
-        inner: isBrown ? 'bg-sky-100/75 border-sky-200' : 'bg-sky-100/70 border-sky-200',
-        sub: isBrown ? 'text-slate-700' : 'text-slate-600',
-        input: isBrown
-            ? 'bg-white border-sky-300 text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20'
-            : 'bg-white border-sky-300 text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20',
-        tab: isBrown ? 'bg-sky-100/80 border-sky-200' : 'bg-sky-100/80 border-sky-200'
+        bg: 'bg-[#0B0E11] text-[#EAECEF] border border-[#2B3139]',
+        border: 'border-[#2B3139]',
+        card: 'bg-[#181A20] border-[#2B3139] shadow-sm',
+        inner: 'bg-[#1E2329] border-[#2B3139]',
+        sub: 'text-[#848E9C]',
+        input: 'bg-[#1E2329] border-[#2B3139] text-[#EAECEF] focus:border-[#F0B90B] focus:ring-2 focus:ring-[#F0B90B]/20',
+        tab: 'bg-[#1E2329] border-[#2B3139]'
     };
 }
 
@@ -460,6 +454,7 @@ export default function UserVendingHub() {
         }
     }, [user, apiHeaders, rawUserId]);
 
+    // LOCKED BALANCE REFLECTION LOGIC (restored from old version)
     const runLiveWalletSync = useCallback(async (force = false) => {
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         if (!uid) return;
@@ -484,7 +479,13 @@ export default function UserVendingHub() {
                 if (syncData?.success) {
                     const updated = Number(syncData.current_balance ?? syncData.balance);
                     if (Number.isFinite(updated)) {
-                        setWalletBalance(updated);
+                        setWalletBalance(prev => {
+                            if (Number(syncData.synced_new_deposits || 0) > 0) {
+                                const delta = Math.max(0, updated - Number(prev || 0));
+                                setVendingStatus(delta > 0 ? 'SUCCESS_BANNER' : 'SUCCESS_BANNER');
+                            }
+                            return updated;
+                        });
                         vendingCache.set('balance', updated, rawUserId);
                     }
                 }
@@ -777,9 +778,8 @@ export default function UserVendingHub() {
     const filteredPackages = useMemo(() => sanitizePackageList(packages), [packages]);
     const currentNet = useMemo(() => NETWORKS.find(n => n.id === selectedNetwork) || NETWORKS[0], [selectedNetwork]);
     const currentRouteStatus = useMemo(() => getNetworkRouteStatus(selectedNetwork, selectedDataType), [selectedNetwork, selectedDataType]);
-    const isBrown = theme === 'brown';
-    const isW = !isBrown;
-    const ui = useMemo(() => buildUiTheme(isBrown), [isBrown]);
+    const isW = theme !== 'brown';
+    const ui = useMemo(() => buildUiTheme(), []);
 
     const accountHolderDisplay = useMemo(() => {
         const rawName = String(virtualAccount?.accountName || virtualAccount?.accountHolderName || `${names.first} ${names.last}` || '').trim().toUpperCase();
@@ -791,7 +791,7 @@ export default function UserVendingHub() {
         return (
             <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center rounded-2xl ${ui.bg}`}>
                 <div className="text-center space-y-3">
-                    <div className="w-9 h-9 border-3 border-sky-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <div className="w-9 h-9 border-3 border-[#F0B90B] border-t-transparent rounded-full animate-spin mx-auto" />
                     <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Data Node...</p>
                 </div>
             </div>
@@ -804,17 +804,17 @@ export default function UserVendingHub() {
     return (
         <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
             {/* Transactions Details Section on Top */}
-            <section className="mb-5 rounded-2xl bg-white border border-sky-200 shadow-sm overflow-hidden">
-                <div className="px-4 sm:px-6 py-3.5 bg-sky-100/75 border-b border-sky-200 flex items-center justify-between gap-3">
+            <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-sm overflow-hidden">
+                <div className="px-4 sm:px-6 py-3.5 bg-[#1E2329] border-b border-[#2B3139] flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                        <span className="p-2 rounded-lg bg-sky-700 text-white shrink-0">
+                        <span className="p-2 rounded-lg bg-[#F0B90B] text-[#0B0E11] shrink-0">
                             <FiList size={15} />
                         </span>
                         <div>
-                            <h2 className="text-sm font-black uppercase tracking-wider text-sky-950">
+                            <h2 className="text-sm font-black uppercase tracking-wider text-[#EAECEF]">
                                 Transactions Details
                             </h2>
-                            <p className="text-[11px] font-medium text-slate-600">
+                            <p className="text-[11px] font-medium text-[#848E9C]">
                                 Recent data bundle and wallet activity
                             </p>
                         </div>
@@ -824,7 +824,7 @@ export default function UserVendingHub() {
                         type="button"
                         onClick={fetchTransactionDetails}
                         disabled={loadingTransactions}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-sky-200 hover:border-sky-400 text-xs font-bold text-sky-800 cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#181A20] border border-[#2B3139] hover:border-[#F0B90B] text-xs font-bold text-[#F0B90B] cursor-pointer transition-colors"
                     >
                         <FiRefreshCw size={12} className={loadingTransactions ? 'animate-spin' : ''} />
                         Refresh
@@ -833,27 +833,27 @@ export default function UserVendingHub() {
 
                 <div className="p-4 sm:p-5">
                     {transactions.length > 0 ? (
-                        <div className="divide-y divide-sky-100">
+                        <div className="divide-y divide-[#2B3139]">
                             {transactions.map((tx) => (
                                 <div key={tx.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                                     <div className="min-w-0">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <span className="font-bold text-slate-900 truncate">{tx.title}</span>
+                                            <span className="font-bold text-[#EAECEF] truncate">{tx.title}</span>
                                             {tx.network && (
-                                                <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-extrabold uppercase">
+                                                <span className="px-2 py-0.5 rounded bg-[#1E2329] text-[#F0B90B] border border-[#2B3139] text-[10px] font-extrabold uppercase">
                                                     {tx.network}
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="text-[11px] text-slate-600 font-mono mt-0.5 flex items-center gap-2 flex-wrap">
+                                        <div className="text-[11px] text-[#848E9C] font-mono mt-0.5 flex items-center gap-2 flex-wrap">
                                             {tx.phone && <span>Recipient: {tx.phone}</span>}
                                             {tx.timeText && <span>• {tx.timeText}</span>}
                                             <span>• Ref: {tx.id}</span>
                                         </div>
                                     </div>
                                     <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 shrink-0">
-                                        <span className="font-mono font-black text-slate-950">{tx.amountText}</span>
-                                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        <span className="font-mono font-black text-[#EAECEF]">{tx.amountText}</span>
+                                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#0ECB81]/15 text-[#0ECB81] border border-[#0ECB81]/30">
                                             {tx.status}
                                         </span>
                                     </div>
@@ -861,31 +861,31 @@ export default function UserVendingHub() {
                             ))}
                         </div>
                     ) : (
-                        <div className="py-2 text-xs font-medium text-slate-600 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="py-2 text-xs font-medium text-[#848E9C] flex items-center justify-between gap-2 flex-wrap">
                             <span>No recent transactions recorded yet.</span>
-                            <span className="text-[11px] text-slate-500">Completed orders appear here automatically.</span>
+                            <span className="text-[11px] text-[#848E9C]">Completed orders appear here automatically.</span>
                         </div>
                     )}
                 </div>
             </section>
 
-            {/* Top HD Fiat Wallet & Funding Account Strip */}
-            <section className="mb-5 rounded-2xl bg-white border border-sky-200 shadow-sm overflow-hidden">
-                <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-sky-900 via-sky-800 to-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {/* Top Binance-Style Fiat Wallet & Funding Account Strip */}
+            <section className="mb-5 rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-sm overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] text-[#EAECEF] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                        <span className="p-2.5 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-300 shrink-0">
+                        <span className="p-2.5 rounded-xl bg-[#F0B90B]/15 border border-[#F0B90B]/40 text-[#F0B90B] shrink-0">
                             <FiCreditCard size={20} />
                         </span>
                         <div>
                             <div className="flex items-center gap-2">
-                                <span className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+                                <span className="text-[11px] font-black uppercase tracking-widest text-[#F0B90B]">
                                     Fiat Wallet
                                 </span>
-                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 border border-emerald-300/30">
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#0ECB81]/15 text-[#0ECB81] border border-[#0ECB81]/30">
                                     Live Balance
                                 </span>
                             </div>
-                            <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono mt-0.5 text-white">
+                            <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono mt-0.5 text-[#EAECEF]">
                                 ₦{Number(walletBalance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </div>
                         </div>
@@ -896,7 +896,7 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={() => navigate('/vending-team')}
-                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-amber-400 text-slate-950 hover:bg-amber-300 transition-colors cursor-pointer"
+                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-[#F0B90B] text-[#0B0E11] hover:bg-[#FCD535] transition-colors cursor-pointer"
                             >
                                 Team Portal
                             </button>
@@ -905,7 +905,7 @@ export default function UserVendingHub() {
                             <button
                                 type="button"
                                 onClick={() => setShowModal(true)}
-                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-white text-sky-950 hover:bg-sky-50 transition-colors cursor-pointer"
+                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-[#2B3139] text-[#EAECEF] hover:bg-[#363D47] border border-[#3B424C] transition-colors cursor-pointer"
                             >
                                 Generate Account
                             </button>
@@ -913,41 +913,41 @@ export default function UserVendingHub() {
                     </div>
                 </div>
 
-                <div className="p-4 sm:p-5 bg-sky-50/70 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="p-4 sm:p-5 bg-[#181A20] flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1">
-                        <div className="text-[11px] font-black uppercase tracking-widest text-sky-800">
+                        <div className="text-[11px] font-black uppercase tracking-widest text-[#F0B90B]">
                             Funding Account
                         </div>
                         <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="text-lg sm:text-xl font-black font-mono tracking-wider text-slate-950">
+                            <span className="text-lg sm:text-xl font-black font-mono tracking-wider text-[#EAECEF]">
                                 {virtualAccount?.accountNumber || 'Awaiting Account'}
                             </span>
                             {virtualAccount?.accountNumber && (
                                 <button
                                     type="button"
                                     onClick={handleCopyAccountNumber}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-sky-200 hover:border-sky-400 text-xs font-bold text-sky-800 cursor-pointer transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1E2329] border border-[#2B3139] hover:border-[#F0B90B] text-xs font-bold text-[#F0B90B] cursor-pointer transition-colors"
                                 >
-                                    {copiedAccount ? <FiCheck size={13} className="text-emerald-600" /> : <FiCopy size={13} />}
+                                    {copiedAccount ? <FiCheck size={13} className="text-[#0ECB81]" /> : <FiCopy size={13} />}
                                     {copiedAccount ? 'Copied' : 'Copy'}
                                 </button>
                             )}
                         </div>
-                        <div className="flex items-center gap-2 flex-wrap text-xs font-bold text-slate-700 pt-0.5">
-                            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200">
+                        <div className="flex items-center gap-2 flex-wrap text-xs font-bold text-[#848E9C] pt-0.5">
+                            <span className="px-2 py-0.5 rounded bg-[#1E2329] text-[#EAECEF] border border-[#2B3139]">
                                 {virtualAccount?.bankName || 'Paystack-Titan'}
                             </span>
-                            <span className="font-mono text-slate-900">
+                            <span className="font-mono text-[#EAECEF]">
                                 {accountHolderDisplay}
                             </span>
                         </div>
                     </div>
 
-                    <div className="md:text-right border-t md:border-t-0 pt-3 md:pt-0 border-sky-200/80">
-                        <p className="text-xs sm:text-sm font-semibold text-slate-800">
+                    <div className="md:text-right border-t md:border-t-0 pt-3 md:pt-0 border-[#2B3139]">
+                        <p className="text-xs sm:text-sm font-semibold text-[#EAECEF]">
                             Transfer to your account to auto-credit wallet.
                         </p>
-                        <p className="text-[11px] text-slate-600 mt-0.5">
+                        <p className="text-[11px] text-[#848E9C] mt-0.5">
                             Instant automated settlement for mobile data orders
                         </p>
                     </div>
@@ -957,15 +957,15 @@ export default function UserVendingHub() {
             {isAgent && (
                 <div className={`mb-5 px-4 py-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${ui.card}`}>
                     <div className="flex items-start sm:items-center gap-3">
-                        <span className="p-2 rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shrink-0">
+                        <span className="p-2 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30 shrink-0">
                             <FiGift size={16} />
                         </span>
                         <div className="text-xs">
-                            <div className="font-extrabold uppercase tracking-wider text-sky-800">
+                            <div className="font-extrabold uppercase tracking-wider text-[#F0B90B]">
                                 10% Agent Sales Bonus
                             </div>
                             <p className={`${ui.sub} mt-0.5 font-mono text-[11px]`}>
-                                Claimable: <strong className="text-slate-900">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                Claimable: <strong className="text-[#EAECEF]">₦{Number(bonusInfo.claimableBonus || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                                 {' • '}Earned: ₦{Number(bonusInfo.totalBonusEarned || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 {' • '}Claimed: ₦{Number(bonusInfo.totalBonusClaimed || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </p>
@@ -977,8 +977,8 @@ export default function UserVendingHub() {
                         disabled={claimingBonus || Number(bonusInfo.claimableBonus || 0) <= 0}
                         className={`px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-colors shrink-0 ${
                             Number(bonusInfo.claimableBonus || 0) > 0 && !claimingBonus
-                                ? 'bg-sky-700 hover:bg-sky-800 text-white cursor-pointer'
-                                : 'bg-sky-100 text-slate-400 cursor-not-allowed border border-sky-200'
+                                ? 'bg-[#F0B90B] hover:bg-[#FCD535] text-[#0B0E11] cursor-pointer'
+                                : 'bg-[#1E2329] text-[#848E9C] cursor-not-allowed border border-[#2B3139]'
                         }`}
                     >
                         {claimingBonus
@@ -1002,10 +1002,10 @@ export default function UserVendingHub() {
                                 className={`flex-1 min-w-[84px] px-4 py-2.5 rounded-lg text-xs font-extrabold uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2 border transition-colors whitespace-nowrap shrink-0 ${
                                     isSelected
                                         ? `${n.color} ${n.border}`
-                                        : 'bg-white text-slate-800 border-sky-200 hover:bg-sky-50'
+                                        : 'bg-[#181A20] text-[#EAECEF] border-[#2B3139] hover:bg-[#22262F]'
                                 }`}
                             >
-                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : 'bg-sky-600'}`} />
+                                <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-[#0B0E11]' : 'bg-[#F0B90B]'}`} />
                                 {n.name}
                             </button>
                         );
@@ -1015,7 +1015,7 @@ export default function UserVendingHub() {
                 {currentNet.types && (
                     <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-3.5 rounded-xl border ${ui.card}`}>
                         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
-                            <span className="text-[11px] font-extrabold uppercase tracking-widest text-sky-800 flex items-center gap-1.5 shrink-0 pr-1">
+                            <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#F0B90B] flex items-center gap-1.5 shrink-0 pr-1">
                                 <FiLayers size={13} /> Channel:
                             </span>
                             {currentNet.types.map((t) => {
@@ -1028,15 +1028,15 @@ export default function UserVendingHub() {
                                         onClick={() => setSelectedDataType(t.id)}
                                         className={`px-3.5 py-1.5 rounded-lg text-[11px] font-extrabold uppercase tracking-wider cursor-pointer border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                                             isActive
-                                                ? (t.activeClass || 'bg-sky-700 text-white border-sky-700')
+                                                ? (t.activeClass || 'bg-[#F0B90B] text-[#0B0E11] border-[#F0B90B]')
                                                 : isRouteAvail
-                                                    ? 'bg-sky-50 text-slate-800 border-sky-200 hover:bg-sky-100'
-                                                    : 'bg-slate-100 text-slate-400 border-slate-200'
+                                                    ? 'bg-[#1E2329] text-[#EAECEF] border-[#2B3139] hover:border-[#F0B90B]/60'
+                                                    : 'bg-[#14171C] text-[#848E9C] border-[#2B3139]'
                                         }`}
                                     >
                                         <span>{t.label}</span>
                                         {!isRouteAvail && (
-                                            <span className="text-[9px] font-bold normal-case px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">
+                                            <span className="text-[9px] font-bold normal-case px-1.5 py-0.5 rounded bg-[#2B3139] text-[#848E9C]">
                                                 {t.reason || 'Not available'}
                                             </span>
                                         )}
@@ -1049,8 +1049,8 @@ export default function UserVendingHub() {
             </div>
 
             {!currentRouteStatus.available && (
-                <div className="mb-5 px-4 py-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-950 flex items-center gap-2.5">
-                    <FiShield className="text-amber-700 shrink-0" size={15} />
+                <div className="mb-5 px-4 py-3 rounded-xl border border-[#F0B90B]/40 bg-[#F0B90B]/10 text-xs font-semibold text-[#FCD535] flex items-center gap-2.5">
+                    <FiShield className="text-[#F0B90B] shrink-0" size={15} />
                     <span>
                         <strong className="font-bold">{currentNet.name} {currentNet.types.find(t => t.id === selectedDataType)?.label || selectedDataType.toUpperCase()}:</strong>{' '}
                         {currentRouteStatus.reason || 'Not available'}
@@ -1058,21 +1058,21 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {/* Golden Successful Banner (Only Icon + Successful) */}
+            {/* Binance Golden Successful Banner */}
             {isSuccessBanner && (
-                <div className="mb-5 px-5 py-4 rounded-xl bg-slate-950 border border-amber-400/70 shadow-md flex items-center justify-between gap-3">
+                <div className="mb-5 px-5 py-4 rounded-xl bg-[#181A20] border border-[#F0B90B] shadow-md flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                        <span className="p-2 rounded-lg bg-amber-400/15 text-amber-400 border border-amber-400/40 shrink-0">
+                        <span className="p-2 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/40 shrink-0">
                             <FiCheckCircle size={20} />
                         </span>
-                        <span className="text-base sm:text-lg font-black tracking-wide text-amber-400">
+                        <span className="text-base sm:text-lg font-black tracking-wide text-[#F0B90B]">
                             Successful
                         </span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1 rounded-lg text-amber-300/80 hover:bg-amber-400/10 hover:text-amber-300 cursor-pointer transition-colors"
+                        className="text-xs font-bold px-2.5 py-1 rounded-lg text-[#F0B90B] hover:bg-[#F0B90B]/10 cursor-pointer transition-colors"
                         title="Dismiss"
                     >
                         ✕
@@ -1081,15 +1081,15 @@ export default function UserVendingHub() {
             )}
 
             {isErrorBanner && (
-                <div className="mb-5 px-4 py-3 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-900 flex items-center justify-between gap-3">
+                <div className="mb-5 px-4 py-3 rounded-xl border border-[#F6465D]/40 bg-[#F6465D]/10 text-xs font-bold text-[#F6465D] flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                        <FiZap size={15} className="text-rose-600 shrink-0" />
+                        <FiZap size={15} className="text-[#F6465D] shrink-0" />
                         <span>{vendingStatus.replace(/^❌\s*/, '')}</span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1 rounded hover:bg-rose-100 cursor-pointer"
+                        className="text-xs font-bold px-2.5 py-1 rounded hover:bg-[#F6465D]/20 cursor-pointer"
                     >
                         ✕
                     </button>
@@ -1142,23 +1142,23 @@ export default function UserVendingHub() {
                 </div>
             </div>
 
-            {/* Upgraded Recipient Confirmation Modal */}
+            {/* Recipient Confirmation Modal */}
             {pendingPurchaseEvent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-                    <div className="w-full max-w-md rounded-2xl bg-white border border-sky-200 shadow-2xl overflow-hidden">
-                        <div className="px-6 py-4 bg-gradient-to-r from-sky-900 to-sky-800 text-white flex items-start justify-between gap-3">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
+                    <div className="w-full max-w-md rounded-2xl bg-[#181A20] border border-[#2B3139] shadow-2xl overflow-hidden">
+                        <div className="px-6 py-4 bg-[#1E2329] border-b border-[#2B3139] text-[#EAECEF] flex items-start justify-between gap-3">
                             <div>
-                                <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-300/40">
+                                <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/30">
                                     <FiSmartphone size={11} /> Confirm Recipient Number
                                 </div>
-                                <h3 className="text-lg font-black tracking-tight mt-1.5 text-white">
+                                <h3 className="text-lg font-black tracking-tight mt-1.5 text-[#EAECEF]">
                                     Verify Number Before Delivery
                                 </h3>
                             </div>
                             <button
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
-                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-sky-100 hover:bg-white/15 hover:text-white"
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-[#848E9C] hover:bg-[#2B3139] hover:text-[#EAECEF]"
                                 title="Cancel"
                             >
                                 ✕
@@ -1166,19 +1166,19 @@ export default function UserVendingHub() {
                         </div>
 
                         <div className="p-6 space-y-5">
-                            <p className="text-xs text-slate-600 leading-relaxed">
+                            <p className="text-xs text-[#848E9C] leading-relaxed">
                                 Check that the recipient phone number below is accurate or edit it before proceeding.
                             </p>
 
-                            <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-4 sm:p-5 space-y-3">
+                            <div className="rounded-xl border border-[#2B3139] bg-[#1E2329] p-4 sm:p-5 space-y-3">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-black uppercase tracking-widest text-sky-900">
+                                    <span className="text-[11px] font-black uppercase tracking-widest text-[#F0B90B]">
                                         Recipient Phone ({currentNet.name})
                                     </span>
                                     <button
                                         type="button"
                                         onClick={() => setIsEditingConfirmPhone(prev => !prev)}
-                                        className="text-xs font-extrabold text-sky-700 hover:text-sky-950 underline underline-offset-4 cursor-pointer"
+                                        className="text-xs font-extrabold text-[#F0B90B] hover:text-[#FCD535] underline underline-offset-4 cursor-pointer"
                                     >
                                         {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
                                     </button>
@@ -1191,10 +1191,10 @@ export default function UserVendingHub() {
                                         onChange={(e) => setConfirmPhoneValue(e.target.value)}
                                         placeholder="08012345678"
                                         autoFocus
-                                        className="w-full rounded-xl border border-sky-300 bg-white px-4 py-3 text-2xl sm:text-3xl font-black font-mono tracking-wider text-slate-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20"
+                                        className="w-full rounded-xl border border-[#2B3139] bg-[#181A20] px-4 py-3 text-2xl sm:text-3xl font-black font-mono tracking-wider text-[#EAECEF] outline-none focus:border-[#F0B90B] focus:ring-2 focus:ring-[#F0B90B]/20"
                                     />
                                 ) : (
-                                    <div className="text-2xl sm:text-3xl font-black font-mono tracking-wider break-all py-1 text-slate-950">
+                                    <div className="text-2xl sm:text-3xl font-black font-mono tracking-wider break-all py-1 text-[#EAECEF]">
                                         {confirmPhoneValue || '—'}
                                     </div>
                                 )}
@@ -1204,14 +1204,14 @@ export default function UserVendingHub() {
                                 <button
                                     type="button"
                                     onClick={handleCancelPhoneConfirm}
-                                    className="w-full py-3 px-4 rounded-xl border border-sky-300 bg-white hover:bg-sky-50 text-slate-800 text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
+                                    className="w-full py-3 px-4 rounded-xl border border-[#2B3139] bg-[#1E2329] hover:bg-[#2B3139] text-[#EAECEF] text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="button"
                                     onClick={handleConfirmPhoneAndProceed}
-                                    className="w-full py-3 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
+                                    className="w-full py-3 px-4 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-[#0B0E11] text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
                                 >
                                     Proceed
                                 </button>
