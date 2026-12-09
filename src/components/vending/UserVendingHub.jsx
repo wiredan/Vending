@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { FiZap, FiLayers, FiAward, FiShield, FiGlobe, FiCheckCircle, FiGift, FiSmartphone } from 'react-icons/fi';
+import { FiZap, FiLayers, FiCheckCircle, FiGift, FiSmartphone, FiCopy, FiCheck, FiCreditCard, FiShield, FiGlobe } from 'react-icons/fi';
 import VendingWalletCard from './VendingWalletCard';
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
@@ -199,12 +199,12 @@ function buildUiTheme(isBrown) {
     return {
         bg: isBrown
             ? 'bg-sky-50 text-slate-900 border border-sky-200'
-            : 'bg-sky-50/90 text-slate-900 border border-sky-200',
+            : 'bg-sky-50/95 text-slate-900 border border-sky-200',
         border: isBrown ? 'border-sky-200' : 'border-sky-200',
         card: isBrown
             ? 'bg-white border-sky-200 shadow-2xs'
             : 'bg-white border-sky-200 shadow-2xs',
-        inner: isBrown ? 'bg-sky-100/70 border-sky-200' : 'bg-sky-100/60 border-sky-200',
+        inner: isBrown ? 'bg-sky-100/75 border-sky-200' : 'bg-sky-100/70 border-sky-200',
         sub: isBrown ? 'text-slate-700' : 'text-slate-600',
         input: isBrown
             ? 'bg-white border-sky-300 text-slate-900 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20'
@@ -242,6 +242,7 @@ export default function UserVendingHub() {
         return Number.isFinite(cached) ? cached : 0;
     });
     const [virtualAccount, setVirtualAccount] = useState(() => extractUserVirtualAccount(user) || vendingCache.get('va', null, rawUserId));
+    const [copiedAccount, setCopiedAccount] = useState(false);
     const [showModal, setShowModal] = useState(false);
     const [idType, setIdType] = useState('standard');
     const [selectedPackage, setSelectedPackage] = useState('');
@@ -250,7 +251,6 @@ export default function UserVendingHub() {
     const [confirmPhoneValue, setConfirmPhoneValue] = useState('');
     const [isEditingConfirmPhone, setIsEditingConfirmPhone] = useState(false);
     const [vendingStatus, setVendingStatus] = useState('');
-    const [lastSuccessMeta, setLastSuccessMeta] = useState(null);
     const [bonusInfo, setBonusInfo] = useState({
         bonusRatePercent: 10,
         totalCompletedSales: 0,
@@ -361,16 +361,13 @@ export default function UserVendingHub() {
                     totalBonusClaimed: Number(data.totalBonusClaimed ?? bonusInfo.totalBonusClaimed),
                     claimableBonus: Number(data.claimableBonus ?? 0),
                 });
-                setLastSuccessMeta(null);
-                setVendingStatus(`✅ Success: ${data.message || 'Claimed 10% agent sales bonus.'}`);
+                setVendingStatus('SUCCESS_BANNER');
                 fetchWalletAndAccount();
             } else {
-                setLastSuccessMeta(null);
-                setVendingStatus(`❌ Failed: ${data?.error || 'Could not claim 10% sales bonus.'}`);
+                setVendingStatus(`❌ ${hideVendor(data?.error) || 'Could not claim bonus.'}`);
             }
         } catch {
-            setLastSuccessMeta(null);
-            setVendingStatus('❌ Network error claiming 10% sales bonus.');
+            setVendingStatus('❌ Network error claiming bonus.');
         } finally {
             setClaimingBonus(false);
         }
@@ -420,15 +417,7 @@ export default function UserVendingHub() {
                 if (syncData?.success) {
                     const updated = Number(syncData.current_balance ?? syncData.balance);
                     if (Number.isFinite(updated)) {
-                        setWalletBalance(prev => {
-                            if (Number(syncData.synced_new_deposits || 0) > 0) {
-                                const delta = Math.max(0, updated - Number(prev || 0));
-                                setVendingStatus(delta > 0
-                                    ? `✅ Successfully synced ₦${delta.toLocaleString()} deposit from bank transfer!`
-                                    : `✅ Synced ${syncData.synced_new_deposits} new deposit(s) from bank transfer!`);
-                            }
-                            return updated;
-                        });
+                        setWalletBalance(updated);
                         vendingCache.set('balance', updated, rawUserId);
                     }
                 }
@@ -560,6 +549,16 @@ export default function UserVendingHub() {
         if (net?.types && !net.types.some(t => t.id === selectedDataType)) setSelectedDataType(net.types[0].id);
     }, [selectedNetwork, selectedDataType]);
 
+    const handleCopyAccountNumber = useCallback(() => {
+        const acct = String(virtualAccount?.accountNumber || '').trim();
+        if (!acct) return;
+        if (navigator?.clipboard?.writeText) {
+            navigator.clipboard.writeText(acct).catch(() => {});
+        }
+        setCopiedAccount(true);
+        setTimeout(() => setCopiedAccount(false), 1800);
+    }, [virtualAccount]);
+
     const handleGenerateVirtualAccount = async (e) => {
         e.preventDefault();
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
@@ -595,7 +594,7 @@ export default function UserVendingHub() {
                 fetchWalletAndAccount();
             } else if (data.pending) {
                 setShowModal(false);
-                setVendingStatus(hideVendor(data.error) || 'Paystack-Titan virtual account is awaiting provisioning and will appear automatically once assigned.');
+                setVendingStatus('PENDING');
                 fetchWalletAndAccount();
             } else {
                 alert(hideVendor(data.error) || 'Failed');
@@ -636,8 +635,7 @@ export default function UserVendingHub() {
         if (!effectivePhone) return alert('Enter recipient phone.');
 
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
-        setLastSuccessMeta(null);
-        setVendingStatus('Processing transaction with fulfillment gateway...');
+        setVendingStatus('PROCESSING');
 
         const { payload } = buildPurchasePayload(effectivePhone, uid);
 
@@ -650,17 +648,7 @@ export default function UserVendingHub() {
             const result = await res.json().catch(() => ({}));
 
             if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
-                const targetPhone = effectivePhone || user?.phone;
-                const fallbackMsg = `Data bundle subscription successfully delivered to ${targetPhone}.`;
-                setVendingStatus(`✅ Success: ${hideVendor(result.message) || fallbackMsg}`);
-                setLastSuccessMeta({
-                    network: String(selectedNetwork || '').toUpperCase(),
-                    channel: String(payload.dataType || selectedDataType || 'data').toUpperCase(),
-                    planName: payload.planName || payload.productCode || 'Data Bundle',
-                    phone: targetPhone,
-                    amount: payload.amount,
-                    reference: result.reference || result.txRef || result.id || ''
-                });
+                setVendingStatus('SUCCESS_BANNER');
 
                 if (result.newBalance !== undefined && Number.isFinite(Number(result.newBalance))) {
                     const nextBal = Number(result.newBalance);
@@ -670,12 +658,10 @@ export default function UserVendingHub() {
                 fetchWalletAndAccount();
                 fetchAgentBonus();
             } else {
-                setLastSuccessMeta(null);
-                setVendingStatus(`❌ Failed: ${hideVendor(result.error || result.message) || 'Transaction could not be completed.'}`);
+                setVendingStatus(`❌ ${hideVendor(result.error || result.message) || 'Could not complete.'}`);
             }
         } catch {
-            setLastSuccessMeta(null);
-            setVendingStatus('❌ Network error communicating with fulfillment node.');
+            setVendingStatus('❌ Network error.');
         }
     };
 
@@ -710,43 +696,112 @@ export default function UserVendingHub() {
     const isW = !isBrown;
     const ui = useMemo(() => buildUiTheme(isBrown), [isBrown]);
 
+    const accountHolderDisplay = useMemo(() => {
+        const rawName = String(virtualAccount?.accountName || virtualAccount?.accountHolderName || `${names.first} ${names.last}` || '').trim().toUpperCase();
+        if (!rawName) return 'SELLERACOUNT/USER';
+        return rawName.startsWith('SELLERACOUNT/USER') ? rawName : `SELLERACOUNT/USER ${rawName}`;
+    }, [virtualAccount, names]);
+
     if (isBooting) {
         return (
             <div className={`max-w-5xl mx-auto p-6 font-sans min-h-[450px] flex items-center justify-center rounded-2xl ${ui.bg}`}>
                 <div className="text-center space-y-3">
                     <div className="w-9 h-9 border-3 border-sky-600 border-t-transparent rounded-full animate-spin mx-auto" />
-                    <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Secure Data Node...</p>
+                    <p className={`text-xs font-bold uppercase tracking-wider ${ui.sub}`}>Syncing Data Node...</p>
                 </div>
             </div>
         );
     }
 
-    const isOk = vendingStatus.startsWith('✅');
+    const isSuccessBanner = vendingStatus === 'SUCCESS_BANNER';
+    const isErrorBanner = vendingStatus.startsWith('❌');
 
     return (
         <div className={`max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 font-sans transition-colors duration-200 rounded-2xl ${ui.bg}`}>
-            <header className={`mb-5 pb-4 border-b ${ui.border} flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-sky-700 text-white">
-                        <FiCheckCircle size={13} /> Instant Data Fulfillment
-                    </span>
-                    <span className={`text-xs font-semibold ${ui.sub}`}>
-                        Multi-network mobile data bundles • Automated delivery
-                    </span>
+            {/* Top HD Fiat Wallet & Funding Account Strip */}
+            <section className="mb-5 rounded-2xl bg-white border border-sky-200 shadow-sm overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-sky-900 via-sky-800 to-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                        <span className="p-2.5 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-300 shrink-0">
+                            <FiCreditCard size={20} />
+                        </span>
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-black uppercase tracking-widest text-amber-300">
+                                    Fiat Wallet
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 border border-emerald-300/30">
+                                    Live Balance
+                                </span>
+                            </div>
+                            <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono mt-0.5 text-white">
+                                ₦{Number(walletBalance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 self-start sm:self-center">
+                        {canSeeTeamLink && (
+                            <button
+                                type="button"
+                                onClick={() => navigate('/vending-team')}
+                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-amber-400 text-slate-950 hover:bg-amber-300 transition-colors cursor-pointer"
+                            >
+                                Team Portal
+                            </button>
+                        )}
+                        {!virtualAccount?.accountNumber && (
+                            <button
+                                type="button"
+                                onClick={() => setShowModal(true)}
+                                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-white text-sky-950 hover:bg-sky-50 transition-colors cursor-pointer"
+                            >
+                                Generate Account
+                            </button>
+                        )}
+                    </div>
                 </div>
 
-                {canSeeTeamLink && (
-                    <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                        <button
-                            type="button"
-                            onClick={() => navigate('/vending-team')}
-                            className="px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider bg-sky-700 text-white hover:bg-sky-800 transition-colors cursor-pointer"
-                        >
-                            Vending Team
-                        </button>
+                <div className="p-4 sm:p-5 bg-sky-50/70 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                        <div className="text-[11px] font-black uppercase tracking-widest text-sky-800">
+                            Funding Account
+                        </div>
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                            <span className="text-lg sm:text-xl font-black font-mono tracking-wider text-slate-950">
+                                {virtualAccount?.accountNumber || 'Awaiting Account'}
+                            </span>
+                            {virtualAccount?.accountNumber && (
+                                <button
+                                    type="button"
+                                    onClick={handleCopyAccountNumber}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-sky-200 hover:border-sky-400 text-xs font-bold text-sky-800 cursor-pointer transition-colors"
+                                >
+                                    {copiedAccount ? <FiCheck size={13} className="text-emerald-600" /> : <FiCopy size={13} />}
+                                    {copiedAccount ? 'Copied' : 'Copy'}
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap text-xs font-bold text-slate-700 pt-0.5">
+                            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200">
+                                {virtualAccount?.bankName || 'Paystack-Titan'}
+                            </span>
+                            <span className="font-mono text-slate-900">
+                                {accountHolderDisplay}
+                            </span>
+                        </div>
                     </div>
-                )}
-            </header>
+
+                    <div className="md:text-right border-t md:border-t-0 pt-3 md:pt-0 border-sky-200/80">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-800">
+                            Transfer to your account to auto-credit wallet.
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                            Instant automated settlement for mobile data orders
+                        </p>
+                    </div>
+                </div>
+            </section>
 
             {isAgent && (
                 <div className={`mb-5 px-4 py-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${ui.card}`}>
@@ -791,7 +846,7 @@ export default function UserVendingHub() {
                     </span>
                     <span className="text-sky-400">&bull;</span>
                     <span className="font-semibold text-slate-700">
-                        Smart. Secure. Seamless. Instant Connectivity
+                        Data Bundle Marketplace &bull; Instant Delivery
                     </span>
                 </div>
                 <div className="flex items-center gap-3 text-[11px] font-bold">
@@ -877,87 +932,38 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {vendingStatus && isOk && lastSuccessMeta ? (
-                <div className="mb-5 p-4 sm:p-5 rounded-xl bg-[#0B0E11] border border-[#2B3139] text-[#EAECEF] shadow-lg">
-                    <div className="flex items-start justify-between gap-3 border-b border-[#2B3139] pb-3">
-                        <div className="flex items-center gap-3">
-                            <span className="p-2.5 rounded-lg bg-[#F0B90B]/15 text-[#F0B90B] border border-[#F0B90B]/40">
-                                <FiAward size={18} />
-                            </span>
-                            <div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded bg-[#0ECB81]/15 text-[#0ECB81]">
-                                        Order Filled • Instant
-                                    </span>
-                                    <span className="text-[11px] font-mono font-bold text-[#F0B90B]">
-                                        {lastSuccessMeta.network} • {lastSuccessMeta.channel}
-                                    </span>
-                                </div>
-                                <h4 className="text-sm sm:text-base font-bold text-white mt-1">
-                                    Data Purchase Completed
-                                </h4>
-                            </div>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => { setVendingStatus(''); setLastSuccessMeta(null); }}
-                            className="text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-[#848E9C] hover:bg-[#1E2329] hover:text-white"
-                            title="Dismiss"
-                        >
-                            ✕
-                        </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
-                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
-                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Bundle</div>
-                            <div className="font-bold text-white mt-0.5 truncate">{lastSuccessMeta.planName}</div>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
-                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Recipient</div>
-                            <div className="font-mono font-bold text-[#F0B90B] mt-0.5">{lastSuccessMeta.phone}</div>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
-                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Amount</div>
-                            <div className="font-mono font-bold text-[#0ECB81] mt-0.5">
-                                {Number(lastSuccessMeta.amount || 0) > 0 ? `₦${Number(lastSuccessMeta.amount).toLocaleString()}` : 'Settled'}
-                            </div>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-[#181A20] border border-[#2B3139]">
-                            <div className="text-[10px] uppercase tracking-wider text-[#848E9C]">Status</div>
-                            <div className="font-bold text-[#0ECB81] mt-0.5">Completed</div>
-                        </div>
-                    </div>
-
-                    <p className="text-xs text-[#848E9C] mt-3 leading-relaxed">
-                        {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
-                    </p>
-                </div>
-            ) : vendingStatus && (
-                <div className={`mb-5 p-4 rounded-xl border flex items-start gap-3 ${
-                    isOk
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-                        : 'bg-amber-50 border-amber-300 text-amber-950'
-                }`}>
-                    <div className={`p-2 rounded-lg shrink-0 ${isOk ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'}`}>
-                        {isOk ? <FiAward size={16} /> : <FiZap size={16} />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                        <span className="text-[10px] font-extrabold uppercase tracking-widest">
-                            {isOk ? 'Fulfillment Confirmed' : 'System Notice'}
+            {/* Golden Successful Banner (Only Icon + Successful) */}
+            {isSuccessBanner && (
+                <div className="mb-5 px-5 py-4 rounded-xl bg-slate-950 border border-amber-400/70 shadow-md flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <span className="p-2 rounded-lg bg-amber-400/15 text-amber-400 border border-amber-400/40 shrink-0">
+                            <FiCheckCircle size={20} />
                         </span>
-                        <h4 className="text-sm font-bold mt-0.5">
-                            {isOk ? 'Transaction Completed Successfully' : 'Notice Alert'}
-                        </h4>
-                        <p className="text-xs mt-1 leading-relaxed break-words">
-                            {hideVendor(vendingStatus.replace(/^[✅❌]\s*(Success:)?\s*/i, ''))}
-                        </p>
+                        <span className="text-base sm:text-lg font-black tracking-wide text-amber-400">
+                            Successful
+                        </span>
                     </div>
                     <button
                         type="button"
                         onClick={() => setVendingStatus('')}
-                        className="text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-slate-600 hover:bg-white/80 hover:text-slate-900"
+                        className="text-xs font-bold px-2.5 py-1 rounded-lg text-amber-300/80 hover:bg-amber-400/10 hover:text-amber-300 cursor-pointer transition-colors"
                         title="Dismiss"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            {isErrorBanner && (
+                <div className="mb-5 px-4 py-3 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-900 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                        <FiZap size={15} className="text-rose-600 shrink-0" />
+                        <span>{vendingStatus.replace(/^❌\s*/, '')}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setVendingStatus('')}
+                        className="text-xs font-bold px-2 py-1 rounded hover:bg-rose-100 cursor-pointer"
                     >
                         ✕
                     </button>
@@ -1010,74 +1016,80 @@ export default function UserVendingHub() {
                 </div>
             </div>
 
+            {/* Upgraded Recipient Confirmation Modal */}
             {pendingPurchaseEvent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-                    <div className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl space-y-5 ${ui.card}`}>
-                        <div className="flex items-start justify-between gap-3 border-b border-sky-200 pb-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+                    <div className="w-full max-w-md rounded-2xl bg-white border border-sky-200 shadow-2xl overflow-hidden">
+                        <div className="px-6 py-4 bg-gradient-to-r from-sky-900 to-sky-800 text-white flex items-start justify-between gap-3">
                             <div>
-                                <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-full bg-sky-100 text-sky-800 border border-sky-200">
-                                    <FiSmartphone size={12} /> Confirm Recipient Number
-                                </span>
-                                <h3 className="text-lg font-black tracking-tight mt-2 text-slate-900">Verify Number Before Delivery</h3>
-                                <p className={`text-xs mt-1 leading-relaxed ${ui.sub}`}>
-                                    Check that the recipient phone number below is accurate or edit it before proceeding.
-                                </p>
+                                <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-300/40">
+                                    <FiSmartphone size={11} /> Confirm Recipient Number
+                                </div>
+                                <h3 className="text-lg font-black tracking-tight mt-1.5 text-white">
+                                    Verify Number Before Delivery
+                                </h3>
                             </div>
                             <button
                                 type="button"
                                 onClick={handleCancelPhoneConfirm}
-                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-slate-500 hover:bg-sky-100 hover:text-slate-900"
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-sky-100 hover:bg-white/15 hover:text-white"
                                 title="Cancel"
                             >
                                 ✕
                             </button>
                         </div>
 
-                        <div className={`rounded-xl border p-4 sm:p-5 space-y-3 ${ui.inner}`}>
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] font-extrabold uppercase tracking-widest text-sky-800">
-                                    Recipient Phone ({currentNet.name})
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => setIsEditingConfirmPhone(prev => !prev)}
-                                    className="text-xs font-extrabold text-sky-700 hover:text-sky-900 underline underline-offset-4 cursor-pointer"
-                                >
-                                    {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
-                                </button>
+                        <div className="p-6 space-y-5">
+                            <p className="text-xs text-slate-600 leading-relaxed">
+                                Check that the recipient phone number below is accurate or edit it before proceeding.
+                            </p>
+
+                            <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-4 sm:p-5 space-y-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-black uppercase tracking-widest text-sky-900">
+                                        Recipient Phone ({currentNet.name})
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsEditingConfirmPhone(prev => !prev)}
+                                        className="text-xs font-extrabold text-sky-700 hover:text-sky-950 underline underline-offset-4 cursor-pointer"
+                                    >
+                                        {isEditingConfirmPhone ? 'Done Editing' : 'Edit Number'}
+                                    </button>
+                                </div>
+
+                                {isEditingConfirmPhone ? (
+                                    <input
+                                        type="tel"
+                                        value={confirmPhoneValue}
+                                        onChange={(e) => setConfirmPhoneValue(e.target.value)}
+                                        placeholder="08012345678"
+                                        autoFocus
+                                        className="w-full rounded-xl border border-sky-300 bg-white px-4 py-3 text-2xl sm:text-3xl font-black font-mono tracking-wider text-slate-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20"
+                                    />
+                                ) : (
+                                    <div className="text-2xl sm:text-3xl font-black font-mono tracking-wider break-all py-1 text-slate-950">
+                                        {confirmPhoneValue || '—'}
+                                    </div>
+                                )}
                             </div>
 
-                            {isEditingConfirmPhone ? (
-                                <input
-                                    type="tel"
-                                    value={confirmPhoneValue}
-                                    onChange={(e) => setConfirmPhoneValue(e.target.value)}
-                                    placeholder="08012345678"
-                                    autoFocus
-                                    className={`w-full rounded-xl border px-4 py-3 text-2xl sm:text-3xl font-black tracking-wider outline-none transition-all ${ui.input}`}
-                                />
-                            ) : (
-                                <div className="text-2xl sm:text-3xl font-black tracking-wider break-all py-1 text-slate-900">
-                                    {confirmPhoneValue || '—'}
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                            <button
-                                type="button"
-                                onClick={handleCancelPhoneConfirm}
-                                className="w-full py-3 px-4 rounded-xl border border-sky-300 bg-white hover:bg-sky-50 text-slate-800 text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleConfirmPhoneAndProceed}
-                                className="w-full py-3 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
-                            >
-                                Proceed
-                            </button>
+                            <div className="grid grid-cols-2 gap-3 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={handleCancelPhoneConfirm}
+                                    className="w-full py-3 px-4 rounded-xl border border-sky-300 bg-white hover:bg-sky-50 text-slate-800 text-xs font-black uppercase tracking-wider cursor-pointer transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleConfirmPhoneAndProceed}
+                                    className="w-full py-3 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black uppercase tracking-wider shadow-xs cursor-pointer transition-colors"
+                                >
+                                    Proceed
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
