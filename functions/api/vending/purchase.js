@@ -55,6 +55,11 @@ function buildVoucherSlip(network, amount, index, baseRef) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
+  let userDebited = false;
+  let debitedUserId = null;
+  let debitedAmount = 0;
+  let orderId = null;
+  let orderInserted = false;
 
   try {
     if (!env?.DB) {
@@ -112,6 +117,14 @@ export async function onRequestPost(context) {
       return jsonResponse({ success: false, error: 'Recipient phone number is required.' }, 400);
     }
 
+    const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
+    if (!meleApiKey) {
+      return jsonResponse(
+        { success: false, error: 'Vending gateway is not configured. Please try again later.' },
+        503
+      );
+    }
+
     const userRow = await env.DB
       .prepare('SELECT * FROM users WHERE id = ? OR uuid = ? LIMIT 1')
       .bind(uid, uid)
@@ -154,6 +167,10 @@ export async function onRequestPost(context) {
       );
     }
 
+    userDebited = true;
+    debitedUserId = userRow.id;
+    debitedAmount = totalCharge;
+
     const debitedUser = await env.DB
       .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
       .bind(userRow.id)
@@ -162,9 +179,9 @@ export async function onRequestPost(context) {
       ? toMoneyNumber(debitedUser.balance)
       : toMoneyNumber(currentBalance - totalCharge);
 
-    const marginPercent = orderType === 'data' ? Math.round(marginRate * 100) : 0; // Airtime & E-PIN vouchers stay at 0% margin
+    const marginPercent = orderType === 'data' ? Math.round(marginRate * 100) : 0;
     const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
-    const orderId = crypto.randomUUID();
+    orderId = crypto.randomUUID();
     const ledgerUserId = userRow.uuid || userRow.id;
     let gatewayRef = requestRef;
     let fulfilled = false;
@@ -200,79 +217,76 @@ export async function onRequestPost(context) {
         gatewayRef
       )
       .run();
+    orderInserted = true;
 
-    const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
-    if (meleApiKey) {
-      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
-      try {
-        const endpoint =
-          orderType === 'data'
-            ? `${MELEDATA_BASE_URL}/data`
-            : `${MELEDATA_BASE_URL}/topup`;
-        const payload =
-          orderType === 'data'
-            ? {
-                network: netInfo.code,
-                phone,
-                plan: Number.isFinite(resolvedPlanId) && resolvedPlanId > 0 ? resolvedPlanId : productCode,
-                'request-id': requestRef,
-              }
-            : {
-                network: netInfo.code,
-                phone: phone || userRow.phone || '08030000000',
-                amount: totalCharge,
-                reference: requestRef,
-              };
-
-        const gwRes = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: `Token ${meleApiKey}`,
-            'X-API-Key': meleApiKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-          ...(controller ? { signal: controller.signal } : {}),
-        });
-        const gwJson = await gwRes.json().catch(() => null);
-
-        if (!gwJson) {
-          uncertainOutcome = true;
-        } else {
-          const statusStr = String(gwJson.status || '');
-          const isExplicitReject =
-            gwJson.error ||
-            gwJson.status === false ||
-            /fail|error|invalid|insufficient|declin/i.test(statusStr) ||
-            (!gwRes.ok && gwRes.status >= 400 && gwRes.status < 500);
-
-          if (isExplicitReject) {
-            explicitFailure = true;
-          } else if (gwRes.ok) {
-            fulfilled = true;
-            const refFromResp =
-              gwJson?.data?.reference ||
-              gwJson?.reference ||
-              gwJson?.id ||
-              gwJson?.data?.id;
-            if (refFromResp) {
-              gatewayRef = String(refFromResp);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+    try {
+      const endpoint =
+        orderType === 'data'
+          ? `${MELEDATA_BASE_URL}/data`
+          : `${MELEDATA_BASE_URL}/topup`;
+      const payload =
+        orderType === 'data'
+          ? {
+              network: netInfo.code,
+              phone,
+              plan: Number.isFinite(resolvedPlanId) && resolvedPlanId > 0 ? resolvedPlanId : productCode,
+              'request-id': requestRef,
             }
-          } else {
-            uncertainOutcome = true;
-          }
-        }
-      } catch {
-        // Request may have timed out after reaching the gateway; keep hold & pending order
-        uncertainOutcome = true;
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    }
+          : {
+              network: netInfo.code,
+              phone: phone || userRow.phone || '08030000000',
+              amount: totalCharge,
+              reference: requestRef,
+            };
 
-    if (!fulfilled && !explicitFailure && !uncertainOutcome && !meleApiKey) {
-      fulfilled = true;
+      const gwRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${meleApiKey}`,
+          'X-API-Key': meleApiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      const gwJson = await gwRes.json().catch(() => null);
+
+      if (!gwJson) {
+        uncertainOutcome = true;
+      } else {
+        const statusStr = String(gwJson.status || '').trim().toLowerCase();
+        const isPendingResp = /^(pending|processing|queued|in_progress)$/i.test(statusStr);
+        const isExplicitReject =
+          Boolean(gwJson.error) ||
+          gwJson.status === false ||
+          /^(fail|failed|error|invalid|insufficient|declined|rejected)$/i.test(statusStr) ||
+          (!gwRes.ok && gwRes.status >= 400 && gwRes.status < 500 && gwRes.status !== 408 && gwRes.status !== 429);
+
+        const refFromResp =
+          gwJson?.data?.reference ||
+          gwJson?.reference ||
+          gwJson?.id ||
+          gwJson?.data?.id;
+        if (refFromResp) {
+          gatewayRef = String(refFromResp);
+        }
+
+        if (isExplicitReject) {
+          explicitFailure = true;
+        } else if (isPendingResp) {
+          uncertainOutcome = true;
+        } else if (gwRes.ok) {
+          fulfilled = true;
+        } else {
+          uncertainOutcome = true;
+        }
+      }
+    } catch {
+      uncertainOutcome = true;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
 
     if (fulfilled) {
@@ -302,7 +316,7 @@ export async function onRequestPost(context) {
              SET status = 'completed',
                  gateway_ref = ?,
                  vouchers_json = ?
-             WHERE id = ?`
+             WHERE id = ? AND status = 'pending'`
           )
           .bind(
             gatewayRef,
@@ -326,24 +340,45 @@ export async function onRequestPost(context) {
     }
 
     if (explicitFailure) {
-      await env.DB.batch([
-        env.DB
-          .prepare(
-            `UPDATE users
-             SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) + ?, 2),
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`
-          )
-          .bind(totalCharge, userRow.id),
-        env.DB
-          .prepare(
-            `UPDATE vending_orders
-             SET status = 'failed',
-                 gateway_ref = ?
-             WHERE id = ?`
-          )
-          .bind(gatewayRef, orderId),
-      ]);
+      // Atomically transition order from pending -> failed before refunding
+      const failUpdate = await env.DB
+        .prepare(
+          `UPDATE vending_orders
+           SET status = 'failed',
+               gateway_ref = ?
+           WHERE id = ? AND status = 'pending'`
+        )
+        .bind(gatewayRef, orderId)
+        .run();
+
+      if (Number(failUpdate?.meta?.changes ?? 0) > 0) {
+        const refundLedgerId = crypto.randomUUID();
+        const restoredBalance = toMoneyNumber(postDebitBalance + totalCharge);
+        await env.DB.batch([
+          env.DB
+            .prepare(
+              `UPDATE users
+               SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) + ?, 2),
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .bind(totalCharge, userRow.id),
+          env.DB
+            .prepare(
+              `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
+               VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              refundLedgerId,
+              ledgerUserId,
+              totalCharge,
+              postDebitBalance,
+              restoredBalance,
+              `REFUND-${orderId}`,
+              `Refund (Failed) - ${planName}`
+            ),
+        ]);
+      }
 
       const refundedUser = await env.DB
         .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
@@ -356,7 +391,7 @@ export async function onRequestPost(context) {
       return jsonResponse(
         {
           success: false,
-          error: 'Fulfillment gateway could not complete the request.',
+          error: 'Fulfillment gateway could not complete the request. Balance refunded.',
           newBalance: restoredBalance,
           balance: restoredBalance,
           current_balance: restoredBalance,
@@ -366,12 +401,12 @@ export async function onRequestPost(context) {
       );
     }
 
-    // Uncertain / timed-out outcome: balance remains held and order stays 'pending'
+    // Uncertain / timed-out / pending outcome: balance remains held and order stays 'pending'
     return jsonResponse(
       {
         success: false,
         pending: true,
-        error: 'Fulfillment gateway response timed out; order is pending verification.',
+        error: 'Fulfillment gateway is processing; order is pending verification.',
         newBalance: postDebitBalance,
         balance: postDebitBalance,
         current_balance: postDebitBalance,
@@ -382,6 +417,26 @@ export async function onRequestPost(context) {
       202
     );
   } catch (err) {
+    // Safety net: if user was debited before an unexpected crash, refund automatically
+    if (userDebited && debitedUserId && debitedAmount > 0 && env?.DB) {
+      try {
+        await env.DB
+          .prepare(
+            `UPDATE users
+             SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) + ?, 2),
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          )
+          .bind(debitedAmount, debitedUserId)
+          .run();
+        if (orderInserted && orderId) {
+          await env.DB
+            .prepare(`UPDATE vending_orders SET status = 'failed' WHERE id = ? AND status = 'pending'`)
+            .bind(orderId)
+            .run();
+        }
+      } catch {}
+    }
     return jsonResponse({ success: false, error: err?.message || 'Vending purchase failed.' }, 500);
   }
 }
