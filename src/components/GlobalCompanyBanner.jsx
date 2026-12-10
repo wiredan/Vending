@@ -21,29 +21,22 @@ export default function GlobalCompanyBanner({
     <header
       data-website-url={websiteUrl}
       data-website-label={websiteLabel}
-      className="relative w-full bg-white/95 text-slate-900 border-b border-slate-200/90 backdrop-blur-xs shadow-2xs"
+      className="relative w-full bg-white text-slate-900 border-b border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
     >
       {/* Top Flagship Accent Line */}
-      <div className="h-0.5 w-full bg-gradient-to-r from-blue-600 via-sky-400 to-amber-400" />
+      <div className="h-[2px] w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-amber-400" />
 
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-2">
-        {/* Streamlined Utility Bar */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 truncate">
-              Smart &bull; Secure &bull; Instant
-            </span>
-          </div>
-
+        {/* Clean Right-Aligned Utility Action Bar */}
+        <div className="flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-[0.06em] transition-all duration-150 cursor-pointer shrink-0 ${
               expanded
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 shadow-2xs'
+                ? 'bg-slate-900 text-white hover:bg-slate-800 shadow-xs ring-1 ring-slate-900/10'
+                : 'bg-gradient-to-b from-[#F5C418] to-[#EAB005] hover:from-[#FCD02B] hover:to-[#F0B90B] text-slate-950 shadow-xs ring-1 ring-amber-500/30'
             }`}
           >
             <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
@@ -53,11 +46,11 @@ export default function GlobalCompanyBanner({
 
         {/* Expandable Full Details Section */}
         {expanded && (
-          <div className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-4 text-slate-800">
+          <div className="mt-3.5 pt-4 border-t border-slate-200/90 space-y-4 text-slate-800">
             {/* Hero & About */}
-            <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
+            <div className="relative bg-gradient-to-br from-slate-50 via-white to-blue-50/40 border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-2.5 shadow-2xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700">
+                <span className="inline-flex items-center text-[10px] font-extrabold uppercase tracking-[0.12em] px-2.5 py-1 rounded-lg bg-blue-600/8 border border-blue-200/90 text-blue-700">
                   1. About {brandName}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-500">
@@ -75,21 +68,25 @@ export default function GlobalCompanyBanner({
                 automation, secure payment infrastructure, and blockchain-powered innovation—for
                 personal use, family members, businesses, and customers.
               </p>
-              <p className="text-xs font-extrabold uppercase tracking-wider text-blue-700 pt-0.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-blue-700 pt-0.5">
                 Fast &bull; Convenient &bull; Reliable &bull; Technology-Driven
               </p>
             </div>
 
             {/* 2. Core Platform Features */}
             <div className="space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-blue-700">
-                <FiLayers size={14} />
+              <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.12em] text-slate-800">
+                <span className="w-6 h-6 rounded-lg bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center">
+                  <FiLayers size={13} />
+                </span>
                 <span>2. Core Platform Features</span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
-                  <h3 className="text-sm font-black text-slate-900">High-Quality Data Bundle Purchasing</h3>
+                <div className="bg-white border border-slate-200/90 hover:border-blue-300/90 hover:shadow-xs rounded-2xl p-4 space-y-2.5 transition-all">
+                  <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                    High-Quality Data Bundle Purchasing
+                  </h3>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
                       <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
@@ -106,8 +103,10 @@ export default function GlobalCompanyBanner({
                   </ul>
                 </div>
 
-                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
-                  <h3 className="text-sm font-black text-slate-900">Advanced Payment Infrastructure</h3>
+                <div className="bg-white border border-slate-200/90 hover:border-blue-300/90 hover:shadow-xs rounded-2xl p-4 space-y-2.5 transition-all">
+                  <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                    Advanced Payment Infrastructure
+                  </h3>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
                       <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
@@ -124,8 +123,10 @@ export default function GlobalCompanyBanner({
                   </ul>
                 </div>
 
-                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
-                  <h3 className="text-sm font-black text-slate-900">Intelligent Automation</h3>
+                <div className="bg-white border border-slate-200/90 hover:border-blue-300/90 hover:shadow-xs rounded-2xl p-4 space-y-2.5 transition-all">
+                  <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                    Intelligent Automation
+                  </h3>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
                       <FiCheckCircle className="text-emerald-600 shrink-0 mt-0.5" size={14} />
@@ -138,10 +139,12 @@ export default function GlobalCompanyBanner({
                   </ul>
                 </div>
 
-                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
+                <div className="bg-white border border-slate-200/90 hover:border-blue-300/90 hover:shadow-xs rounded-2xl p-4 space-y-2.5 transition-all">
                   <div className="flex items-center gap-2">
                     <FiCpu className="text-blue-600 shrink-0" size={15} />
-                    <h3 className="text-sm font-black text-slate-900">Blockchain Technology Integration</h3>
+                    <h3 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                      Blockchain Technology Integration
+                    </h3>
                   </div>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
@@ -162,8 +165,8 @@ export default function GlobalCompanyBanner({
 
             {/* 3. Vision, 4. Mission, 5. Technology & 6. Commitment */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-blue-700">
+              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-4 space-y-2">
+                <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.1em] text-blue-700">
                   <FiCompass size={14} />
                   <span>3. Our Vision</span>
                 </div>
@@ -173,7 +176,7 @@ export default function GlobalCompanyBanner({
                   blockchain innovation.
                 </p>
 
-                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-blue-700 pt-1.5">
+                <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.1em] text-blue-700 pt-1.5">
                   <FiTarget size={14} />
                   <span>4. Our Mission</span>
                 </div>
@@ -184,8 +187,8 @@ export default function GlobalCompanyBanner({
                 </p>
               </div>
 
-              <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-blue-700">
+              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-4 space-y-2">
+                <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.1em] text-blue-700">
                   <FiCode size={14} />
                   <span>5. Technology &amp; Development</span>
                 </div>
@@ -195,7 +198,7 @@ export default function GlobalCompanyBanner({
                   integration, database management, performance optimization, and security engineering.
                 </p>
 
-                <div className="text-xs font-black uppercase tracking-wider text-blue-700 pt-1.5">
+                <div className="text-[11px] font-black uppercase tracking-[0.1em] text-blue-700 pt-1.5">
                   6. Platform Commitment
                 </div>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
@@ -206,7 +209,7 @@ export default function GlobalCompanyBanner({
             </div>
 
             {/* Footer */}
-            <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4">
+            <div className="bg-gradient-to-r from-blue-50/80 via-slate-50 to-amber-50/50 border border-blue-200/70 rounded-2xl p-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="space-y-1">
                   <p className="text-xs italic text-slate-600">
