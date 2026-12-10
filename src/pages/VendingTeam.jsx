@@ -15,6 +15,7 @@ import {
   FiCheck,
   FiLock,
   FiSearch,
+  FiClock,
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -43,6 +44,61 @@ function readStoredUser() {
   } catch {
     return null;
   }
+}
+
+function pickFullName(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  const direct = String(
+    obj.full_name ||
+      obj.fullName ||
+      obj.user_name ||
+      obj.userName ||
+      obj.agent_name ||
+      obj.agentName ||
+      obj.name ||
+      ''
+  ).trim();
+  if (direct) return direct;
+
+  const first = String(obj.first_name || obj.firstName || '').trim();
+  const last = String(obj.last_name || obj.lastName || '').trim();
+  return `${first} ${last}`.trim();
+}
+
+function parseSaleTimestampMs(sale, fallbackIdx = 0) {
+  const raw =
+    sale?.created_at ??
+    sale?.createdAt ??
+    sale?.timestamp ??
+    sale?.date ??
+    sale?.updated_at ??
+    sale?.updatedAt ??
+    '';
+
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw > 1e12 ? raw : raw * 1000;
+  }
+
+  if (typeof raw === 'string' && raw.trim()) {
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+      const normalizedIso = trimmed.includes('T')
+        ? `${trimmed}Z`
+        : `${trimmed.replace(' ', 'T')}Z`;
+      const parsedUtc = Date.parse(normalizedIso);
+      if (Number.isFinite(parsedUtc)) return parsedUtc;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+
+  const idMatch = String(sale?.id || sale?.reference || '').match(/(\d{10,13})/);
+  if (idMatch) {
+    const numId = Number(idMatch[1]);
+    if (Number.isFinite(numId)) return numId > 1e12 ? numId : numId * 1000;
+  }
+
+  return Date.now() - fallbackIdx;
 }
 
 export default function VendingTeam() {
@@ -184,6 +240,79 @@ export default function VendingTeam() {
     recentSales = [],
   } = teamData;
 
+  const userNameLookup = useMemo(() => {
+    const map = new Map();
+    const register = (key, name) => {
+      const cleanKey = String(key || '').trim().toLowerCase();
+      const cleanName = String(name || '').trim();
+      if (cleanKey && cleanName && !map.has(cleanKey)) {
+        map.set(cleanKey, cleanName);
+      }
+    };
+
+    for (const u of userDirectory) {
+      const fullName = pickFullName(u);
+      if (!fullName) continue;
+      register(u?.uuid, fullName);
+      register(u?.id, fullName);
+      register(u?.user_id, fullName);
+      register(u?.userId, fullName);
+      register(u?.email, fullName);
+    }
+
+    for (const agent of agentPerformance) {
+      const agentName = pickFullName(agent);
+      if (!agentName) continue;
+      register(agent?.userUuid, agentName);
+      register(agent?.user_uuid, agentName);
+      register(agent?.agentId, agentName);
+      register(agent?.agent_id, agentName);
+      register(agent?.userId, agentName);
+      register(agent?.user_id, agentName);
+    }
+
+    const selfFullName = pickFullName(effectiveUser);
+    if (selfFullName) {
+      register(effectiveUser?.uuid, selfFullName);
+      register(effectiveUser?.id, selfFullName);
+      register(effectiveUser?.email, selfFullName);
+    }
+
+    return map;
+  }, [userDirectory, agentPerformance, effectiveUser]);
+
+  const resolveFullName = useCallback(
+    (record, fallbackUuid = '') => {
+      const direct = pickFullName(record);
+      const candidates = [
+        record?.userUuid,
+        record?.user_uuid,
+        record?.userId,
+        record?.user_id,
+        record?.agentId,
+        record?.agent_id,
+        record?.email,
+        record?.userEmail,
+        record?.user_email,
+        fallbackUuid,
+      ];
+
+      for (const candidate of candidates) {
+        const clean = String(candidate || '').trim().toLowerCase();
+        if (clean && userNameLookup.has(clean)) {
+          return userNameLookup.get(clean);
+        }
+      }
+
+      if (direct && direct.toLowerCase() !== String(fallbackUuid || '').trim().toLowerCase()) {
+        return direct;
+      }
+
+      return direct || fallbackUuid || 'Unknown User';
+    },
+    [userNameLookup]
+  );
+
   const totalAllUsersBalance = useMemo(() => {
     if (summary?.totalAllUsersBalance !== undefined && Number.isFinite(Number(summary.totalAllUsersBalance))) {
       return Number(summary.totalAllUsersBalance);
@@ -206,14 +335,37 @@ export default function VendingTeam() {
     return Number.isFinite(count) && count > 0 ? count : userDirectory.length;
   }, [summary, userDirectory]);
 
+  const newestSortedSales = useMemo(() => {
+    const list = Array.isArray(recentSales) ? [...recentSales] : [];
+    return list
+      .map((sale, idx) => {
+        const saleUuid = String(
+          sale?.userUuid || sale?.user_uuid || sale?.userId || sale?.user_id || sale?.agentId || 'UNKNOWN'
+        ).trim();
+        const fullName = resolveFullName(sale, saleUuid);
+        const sortTs = parseSaleTimestampMs(sale, idx);
+        return {
+          ...sale,
+          _idx: idx,
+          _sortTs: sortTs,
+          _saleUuid: saleUuid,
+          _fullName: fullName,
+        };
+      })
+      .sort((a, b) => {
+        if (b._sortTs !== a._sortTs) return b._sortTs - a._sortTs;
+        return a._idx - b._idx;
+      });
+  }, [recentSales, resolveFullName]);
+
   const filteredSales = useMemo(() => {
     const q = String(purchaseQuery || '').trim().toLowerCase();
-    if (!q) return recentSales;
-    return recentSales.filter((sale) => {
-      const hay = `${sale.userName || ''} ${sale.agentName || ''} ${sale.userUuid || ''} ${sale.userId || ''} ${sale.productName || ''} ${sale.product_name || ''} ${sale.created_at || ''}`.toLowerCase();
+    if (!q) return newestSortedSales;
+    return newestSortedSales.filter((sale) => {
+      const hay = `${sale._fullName || ''} ${sale.userName || ''} ${sale.agentName || ''} ${sale._saleUuid || ''} ${sale.productName || ''} ${sale.product_name || ''} ${sale.network || ''} ${sale.created_at || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [recentSales, purchaseQuery]);
+  }, [newestSortedSales, purchaseQuery]);
 
   const isLight = theme === 'light';
   const bgClass = isLight
@@ -434,7 +586,7 @@ export default function VendingTeam() {
                     {lockedFundsBreakdown.map((item, idx) => (
                       <tr key={item.id || idx} className={`transition-colors ${tableRowHover}`}>
                         <td className="py-2.5 px-3.5 font-bold">
-                          {item.user_name || item.email || item.user_id || 'Account'}
+                          {resolveFullName(item, item.user_id || item.email || 'Account')}
                         </td>
                         <td className={`py-2.5 px-3.5 ${textMuted}`}>
                           {item.reason || item.description || 'Locked Fiat Funds'}
@@ -513,7 +665,8 @@ export default function VendingTeam() {
                 <p className={`text-xs text-center py-6 ${textMuted}`}>No agent data recorded yet.</p>
               ) : (
                 agentPerformance.map((agent, idx) => {
-                  const displayUuid = agent.userUuid || agent.agentId;
+                  const displayUuid = agent.userUuid || agent.user_uuid || agent.agentId || agent.agent_id || agent.userId;
+                  const resolvedOperatorName = resolveFullName(agent, displayUuid);
                   return (
                     <div
                       key={idx}
@@ -521,7 +674,7 @@ export default function VendingTeam() {
                     >
                       <div className="min-w-0">
                         <div className={`font-bold truncate ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
-                          {agent.agentName || displayUuid}
+                          {resolvedOperatorName}
                         </div>
                         <div className="flex items-center gap-1.5 mt-1">
                           <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 truncate max-w-[190px]">
@@ -560,19 +713,24 @@ export default function VendingTeam() {
           </div>
         </div>
 
-        {/* All Purchases History (phone numbers hidden visibly) */}
+        {/* All Purchases History (Sorted by Newest First, Accurate Full Name, Phone Hidden) */}
         <div className={`border rounded-3xl p-5 sm:p-6 space-y-4 transition-all ${cardBgClass}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 className="text-xs font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-wider flex items-center gap-2">
-              <FiCheckCircle /> All Purchases History ({filteredSales.length})
-            </h3>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h3 className="text-xs font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-wider flex items-center gap-2">
+                <FiCheckCircle /> All Purchases History ({filteredSales.length})
+              </h3>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-black uppercase bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                <FiClock size={10} /> Sorted by Newest
+              </span>
+            </div>
             <div className="relative w-full sm:w-72">
               <FiSearch className={`w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`} />
               <input
                 type="text"
                 value={purchaseQuery}
                 onChange={(e) => setPurchaseQuery(e.target.value)}
-                placeholder="Search user, plan, UUID..."
+                placeholder="Search full name, plan, UUID..."
                 className={`w-full pl-9 pr-3.5 py-2 rounded-xl border text-xs font-mono outline-none transition-all ${
                   isLight
                     ? 'bg-slate-50 border-slate-200 text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20'
@@ -586,9 +744,9 @@ export default function VendingTeam() {
             <table className="w-full text-left text-xs font-mono">
               <thead>
                 <tr className={`text-[10px] uppercase ${tableHeaderClass}`}>
-                  <th className="py-3 px-3.5">Timestamp</th>
-                  <th className="py-3 px-3.5">User Name &amp; UUID</th>
-                  <th className="py-3 px-3.5">Product / Plan</th>
+                  <th className="py-3 px-3.5">Date &amp; Time (Newest)</th>
+                  <th className="py-3 px-3.5">Buyer Full Name &amp; UUID</th>
+                  <th className="py-3 px-3.5">Product / Plan Details</th>
                   <th className="py-3 px-3.5 text-right">Amount (₦)</th>
                 </tr>
               </thead>
@@ -607,19 +765,42 @@ export default function VendingTeam() {
                   </tr>
                 ) : (
                   filteredSales.map((sale, i) => {
-                    const saleUuid = sale.userUuid || sale.userId || 'UNKNOWN';
-                    const saleUserName = sale.userName || sale.agentName || saleUuid;
+                    const saleUuid = sale._saleUuid || 'UNKNOWN';
+                    const saleFullName = sale._fullName || saleUuid;
+                    const productLabel =
+                      sale.productName ||
+                      sale.product_name ||
+                      sale.planName ||
+                      sale.plan_name ||
+                      sale.productId ||
+                      sale.product_id ||
+                      'Vending Order';
+                    const metaTags = [
+                      sale.network ? String(sale.network).toUpperCase() : '',
+                      sale.data_type || sale.dataType || sale.type || '',
+                      sale.status || '',
+                    ]
+                      .map((v) => String(v || '').trim())
+                      .filter(Boolean);
+
                     return (
                       <tr key={sale.id || i} className={`transition-colors ${tableRowHover}`}>
-                        <td className={`py-3 px-3.5 text-[11px] whitespace-nowrap ${textMuted}`}>
-                          {sale.created_at}
+                        <td className="py-3 px-3.5 text-[11px] whitespace-nowrap">
+                          <div className={`font-bold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                            {sale.created_at || 'Recent'}
+                          </div>
+                          {i === 0 && !purchaseQuery && (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                              Latest
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-3.5">
-                          <div className={`font-bold ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
-                            {saleUserName}
+                          <div className={`text-xs font-black ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                            {saleFullName}
                           </div>
                           <div className="inline-flex items-center gap-1.5 mt-1 px-2 py-0.5 rounded-md bg-slate-500/10 text-[10px] text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
-                            <span>{saleUuid}</span>
+                            <span>UUID: {saleUuid}</span>
                             <button
                               type="button"
                               onClick={() => handleCopy(saleUuid)}
@@ -634,11 +815,29 @@ export default function VendingTeam() {
                             </button>
                           </div>
                         </td>
-                        <td className={`py-3 px-3.5 font-bold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
-                          {sale.productName || sale.product_name || sale.productId || sale.product_id}
+                        <td className="py-3 px-3.5">
+                          <div className={`font-bold ${isLight ? 'text-slate-800' : 'text-slate-200'}`}>
+                            {productLabel}
+                          </div>
+                          {metaTags.length > 0 && (
+                            <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                              {metaTags.map((tag, tagIdx) => (
+                                <span
+                                  key={`${tag}-${tagIdx}`}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                    isLight
+                                      ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                                      : 'bg-slate-800 text-slate-300 border border-slate-700'
+                                  }`}
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </td>
-                        <td className="py-3 px-3.5 text-right font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                          ₦{formatFullMoney(sale.price || sale.amount)}
+                        <td className="py-3 px-3.5 text-right font-black tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                          ₦{formatFullMoney(sale.price ?? sale.amount ?? sale.retailPrice)}
                         </td>
                       </tr>
                     );
