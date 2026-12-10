@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { FiSun, FiCoffee, FiLogOut, FiShield } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 
@@ -83,16 +83,10 @@ export default function Navbar({ theme: controlledTheme, onThemeChange }) {
           : 'bg-white/95 border-slate-200/90 text-slate-900'
       } backdrop-blur-md sticky top-0 z-40`}
     >
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-        <Link
-          to="/vending"
-          className="flex items-center gap-2 min-w-0 group"
-        >
-          <span className="text-sm sm:text-base font-black tracking-tight text-amber-600 group-hover:text-amber-500 transition-colors truncate">
-            DATAPURCHASE.UK
-          </span>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
           <span
-            className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
               isBrown
                 ? 'bg-[#e4d5c3] border-[#cbb295] text-[#5c3d24]'
                 : 'bg-amber-50 border-amber-200/80 text-amber-800'
@@ -100,7 +94,7 @@ export default function Navbar({ theme: controlledTheme, onThemeChange }) {
           >
             <FiShield size={11} /> Instant Data
           </span>
-        </Link>
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
