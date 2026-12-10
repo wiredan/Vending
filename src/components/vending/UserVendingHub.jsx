@@ -310,7 +310,10 @@ export default function UserVendingHub() {
     const [packages, setPackages] = useState([]);
     const [loadingCatalog, setLoadingCatalog] = useState(true);
     const [isBooting, setIsBooting] = useState(false);
-    const [activeTab] = useState('data');
+    const [activeTab, setActiveTab] = useState(() => {
+        const saved = vendingCache.get('tab', 'data', rawUserId);
+        return saved === 'airtime' ? 'airtime' : 'data';
+    });
     const [selectedNetwork, setSelectedNetwork] = useState(() => vendingCache.get('network', 'mtn', rawUserId));
     const [selectedDataType, setSelectedDataType] = useState(() => vendingCache.get('datatype', 'gifting', rawUserId));
     const [theme, setTheme] = useState(() => resolveInitialHubTheme(rawUserId));
@@ -335,6 +338,7 @@ export default function UserVendingHub() {
     const [showModal, setShowModal] = useState(false);
     const [idType, setIdType] = useState('standard');
     const [selectedPackage, setSelectedPackage] = useState('');
+    const [airtimeAmount, setAirtimeAmount] = useState('');
     const [recipientPhone, setRecipientPhone] = useState('');
     const [pendingPurchaseEvent, setPendingPurchaseEvent] = useState(null);
     const [confirmPhoneValue, setConfirmPhoneValue] = useState('');
@@ -764,11 +768,11 @@ export default function UserVendingHub() {
     }, [authLoading, user, runLiveWalletSync]);
 
     useEffect(() => {
-        vendingCache.set('tab', 'data', rawUserId);
+        vendingCache.set('tab', activeTab, rawUserId);
         vendingCache.set('network', selectedNetwork, rawUserId);
         vendingCache.set('datatype', selectedDataType, rawUserId);
         vendingCache.set('theme', theme, rawUserId);
-    }, [selectedNetwork, selectedDataType, theme, rawUserId]);
+    }, [activeTab, selectedNetwork, selectedDataType, theme, rawUserId]);
 
     useEffect(() => {
         const net = NETWORKS.find(n => n.id === selectedNetwork);
@@ -907,6 +911,27 @@ export default function UserVendingHub() {
     };
 
     const buildPurchasePayload = (effectivePhone, uid) => {
+        if (activeTab === 'airtime') {
+            const amt = Number(airtimeAmount || 0);
+            const planLabel = `₦${amt.toLocaleString()} Airtime`;
+            return {
+                isVoucherTab: false,
+                payload: {
+                    type: 'airtime',
+                    network: selectedNetwork,
+                    productCode: 'airtime',
+                    planName: planLabel,
+                    amount: amt,
+                    retailPrice: amt,
+                    phone: effectivePhone || user?.phone || '08030000000',
+                    userId: uid,
+                    isVoucher: false,
+                    quantity: 1,
+                    dataType: 'airtime'
+                }
+            };
+        }
+
         const pkg = packages.find(p => p.productCode === selectedPackage || p.name === selectedPackage);
         const retail = Number.isFinite(Number(pkg?.retailPrice)) && Number(pkg?.retailPrice) > 0 ? Number(pkg.retailPrice) : undefined;
         return {
@@ -932,15 +957,23 @@ export default function UserVendingHub() {
         if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
 
         const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
-        const routeStatus = getNetworkRouteStatus(selectedNetwork, selectedDataType);
+        const isAirtime = activeTab === 'airtime';
+        const routeStatus = isAirtime
+            ? { available: true, reason: '' }
+            : getNetworkRouteStatus(selectedNetwork, selectedDataType);
 
         if (!routeStatus.available) return alert(routeStatus.reason || 'Not available');
-        if (!selectedPackage) return alert('Select data package.');
+        if (isAirtime) {
+            const amt = Number(airtimeAmount);
+            if (!Number.isFinite(amt) || amt <= 0) return alert('Enter a valid airtime amount.');
+        } else if (!selectedPackage) {
+            return alert('Select data package.');
+        }
         if (!effectivePhone) return alert('Enter recipient phone.');
 
         const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
         const { payload } = buildPurchasePayload(effectivePhone, uid);
-        const purchaseKey = `${uid || 'guest'}::${payload.network}::${payload.dataType}::${payload.productCode}::${payload.phone}`;
+        const purchaseKey = `${uid || 'guest'}::${payload.type}::${payload.network}::${payload.dataType}::${payload.productCode}::${payload.amount}::${payload.phone}`;
         const now = Date.now();
         if (recentPurchaseRef.current.key === purchaseKey && (now - recentPurchaseRef.current.ts) < DUPLICATE_PURCHASE_WINDOW_MS) {
             setVendingStatus('🔒 Duplicate purchase prevented. Please wait a few seconds.');
@@ -951,7 +984,7 @@ export default function UserVendingHub() {
         recentPurchaseRef.current = { key: purchaseKey, ts: now };
         setActivePurchaseMeta({
             network: String(payload.network || '').toUpperCase(),
-            planName: payload.planName || payload.productCode || 'Data Bundle',
+            planName: payload.planName || (isAirtime ? 'Airtime Top-Up' : payload.productCode || 'Data Bundle'),
             phone: payload.phone,
             amount: Number(payload.amount || 0),
         });
@@ -972,7 +1005,7 @@ export default function UserVendingHub() {
                     const next = [
                         normalizeTransactionItem({
                             id: result.reference || result.txRef || result.id || `tx-${nowTs}`,
-                            title: payload.planName || payload.productCode || 'Data Bundle',
+                            title: payload.planName || (isAirtime ? 'Airtime Top-Up' : payload.productCode || 'Data Bundle'),
                             network: payload.network,
                             phone: payload.phone,
                             amount: payload.amount,
@@ -1020,6 +1053,12 @@ export default function UserVendingHub() {
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
         if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
+        if (activeTab === 'airtime') {
+            const amt = Number(airtimeAmount);
+            if (!Number.isFinite(amt) || amt <= 0) return alert('Enter a valid airtime amount.');
+        } else if (!selectedPackage) {
+            return alert('Select data package.');
+        }
         const previewPhone = String(recipientPhone || user?.phone || '').trim();
         if (!previewPhone) return alert('Enter recipient phone.');
         setConfirmPhoneValue(previewPhone);
@@ -1045,6 +1084,12 @@ export default function UserVendingHub() {
 
     const handleServiceAction = useCallback((serviceId) => {
         if (serviceId === 'data') {
+            setActiveTab('data');
+            dataVendingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+        }
+        if (serviceId === 'airtime') {
+            setActiveTab('airtime');
             dataVendingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             return;
         }
@@ -1359,7 +1404,7 @@ export default function UserVendingHub() {
                 <div className="grid grid-cols-4 gap-y-4 gap-x-2 text-center">
                     {SERVICES_GRID.map((svc) => {
                         const IconComp = svc.icon;
-                        const isActiveData = svc.id === 'data';
+                        const isActiveService = svc.id === activeTab;
                         return (
                             <button
                                 key={svc.id}
@@ -1369,7 +1414,7 @@ export default function UserVendingHub() {
                             >
                                 <span
                                     className={`w-12 h-12 rounded-full ${svc.circleClass} flex items-center justify-center shadow-sm transition-transform group-hover:scale-105 ${
-                                        isActiveData ? 'ring-2 ring-offset-2 ring-blue-500' : ''
+                                        isActiveService ? 'ring-2 ring-offset-2 ring-blue-500' : ''
                                     }`}
                                 >
                                     <IconComp size={20} />
@@ -1384,7 +1429,7 @@ export default function UserVendingHub() {
 
                 {showAllServices && (
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
-                        <span>Data vending is active below.</span>
+                        <span>{activeTab === 'airtime' ? 'Airtime purchase is active below.' : 'Data vending is active below.'}</span>
                         {canSeeTeamLink && (
                             <button
                                 type="button"
@@ -1398,7 +1443,7 @@ export default function UserVendingHub() {
                 )}
             </section>
 
-            {/* Data Vending Section (Networks, Channels & VendingFormTab) */}
+            {/* Vending Section (Networks, Channels & VendingFormTab) */}
             <section ref={dataVendingSectionRef} className="scroll-mt-4 space-y-3">
                 <div className={`p-1.5 rounded-xl border flex items-center gap-1.5 overflow-x-auto no-scrollbar ${ui.tab}`}>
                     {NETWORKS.map((n) => {
@@ -1421,7 +1466,7 @@ export default function UserVendingHub() {
                     })}
                 </div>
 
-                {currentNet.types && (
+                {activeTab === 'data' && currentNet.types && (
                     <div className={`flex items-center justify-between gap-2 py-2 px-3 rounded-xl border ${ui.card}`}>
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 w-full">
                             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1 shrink-0 pr-1">
@@ -1456,7 +1501,7 @@ export default function UserVendingHub() {
                     </div>
                 )}
 
-                {!currentRouteStatus.available && (
+                {activeTab === 'data' && !currentRouteStatus.available && (
                     <div className="px-4 py-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-900 flex items-center gap-2.5">
                         <FiShield className="text-amber-700 shrink-0" size={15} />
                         <span>
@@ -1489,15 +1534,15 @@ export default function UserVendingHub() {
                     inputBg={ui.input}
                     tabContainerBg={ui.tab}
                     activeTab={activeTab}
-                    setActiveTab={() => {}}
+                    setActiveTab={setActiveTab}
                     canPrintVouchers={false}
                     selectedNetwork={selectedNetwork}
                     selectedPackage={selectedPackage}
                     setSelectedPackage={setSelectedPackage}
                     loadingCatalog={loadingCatalog}
                     filteredPackages={filteredPackages}
-                    airtimeAmount=""
-                    setAirtimeAmount={() => {}}
+                    airtimeAmount={airtimeAmount}
+                    setAirtimeAmount={setAirtimeAmount}
                     voucherType="data"
                     setVoucherType={() => {}}
                     setSelectedVoucherPackage={() => {}}
