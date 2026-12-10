@@ -1038,9 +1038,49 @@ export default function UserVendingHub() {
                 runLiveWalletSync(true);
                 fetchAgentBonus();
                 fetchTransactionDetails();
+            } else if (result.pending) {
+                const heldBal = Number(result.newBalance ?? result.balance ?? result.current_balance);
+                if (Number.isFinite(heldBal)) {
+                    setWalletBalance(heldBal);
+                    vendingCache.set('balance', heldBal, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: heldBal });
+                    }
+                }
+                setTransactions(prev => {
+                    const nowTs = Date.now();
+                    const next = [
+                        normalizeTransactionItem({
+                            id: result.reference || result.orderId || `tx-pending-${nowTs}`,
+                            title: payload.planName || (isAirtime ? 'Airtime Top-Up' : payload.productCode || 'Data Bundle'),
+                            network: payload.network,
+                            phone: payload.phone,
+                            amount: payload.amount,
+                            status: 'Pending',
+                            createdAt: nowTs,
+                            timeText: new Date(nowTs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                        }),
+                        ...prev
+                    ];
+                    vendingCache.set('tx_details', next, rawUserId);
+                    return next;
+                });
+                setVendingStatus(`⏳ ${hideVendor(result.error || result.message) || 'Order is pending verification.'}`);
+                fetchWalletAndAccount();
+                fetchTransactionDetails();
             } else {
+                const restoredBal = Number(result.newBalance ?? result.balance ?? result.current_balance);
+                if (Number.isFinite(restoredBal)) {
+                    setWalletBalance(restoredBal);
+                    vendingCache.set('balance', restoredBal, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: restoredBal });
+                    }
+                }
                 recentPurchaseRef.current = { key: '', ts: 0 };
                 setVendingStatus(`❌ ${hideVendor(result.error || result.message) || 'Could not complete.'}`);
+                fetchWalletAndAccount();
+                fetchTransactionDetails();
             }
         } catch {
             recentPurchaseRef.current = { key: '', ts: 0 };
@@ -1144,6 +1184,7 @@ export default function UserVendingHub() {
     }
 
     const isSuccessBanner = vendingStatus === 'SUCCESS_BANNER';
+    const isPendingBanner = vendingStatus.startsWith('⏳');
     const isErrorBanner = vendingStatus.startsWith('❌') || vendingStatus.startsWith('🔒');
 
     return (
@@ -1215,6 +1256,28 @@ export default function UserVendingHub() {
                         type="button"
                         onClick={() => setVendingStatus('')}
                         className="text-xs font-bold px-2 py-1 rounded-lg text-emerald-800 hover:bg-emerald-200/70 cursor-pointer transition-colors shrink-0"
+                        title="Dismiss"
+                    >
+                        ✕
+                    </button>
+                </div>
+            )}
+
+            {/* Pending Verification Banner */}
+            {isPendingBanner && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="px-4 py-3.5 rounded-2xl bg-amber-50 border border-amber-300 shadow-sm flex items-center justify-between gap-3 text-amber-950"
+                >
+                    <div className="flex items-center gap-2.5 min-w-0 text-xs font-bold">
+                        <FiClock size={16} className="text-amber-700 shrink-0" />
+                        <span>{vendingStatus.replace(/^⏳\s*/, '')}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setVendingStatus('')}
+                        className="text-xs font-bold px-2 py-1 rounded-lg text-amber-800 hover:bg-amber-200/70 cursor-pointer transition-colors shrink-0"
                         title="Dismiss"
                     >
                         ✕
@@ -1726,6 +1789,7 @@ export default function UserVendingHub() {
                                 <>
                                     {visibleTransactions.map((tx) => {
                                         const isCompleted = /complete|success|paid|delivered/i.test(tx.status);
+                                        const isFailed = /fail|reject|error|refund|cancel/i.test(tx.status);
                                         const isCopiedId = copiedTxId === `id:${tx.id}`;
                                         const isExpanded = expandedTxIds.has(tx.id);
                                         const isSelected = selectedTxIds.has(tx.id);
@@ -1788,7 +1852,9 @@ export default function UserVendingHub() {
                                                                 className={`inline-flex items-center text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${
                                                                     isCompleted
                                                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                                                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                                                                        : isFailed
+                                                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                                            : 'bg-amber-50 text-amber-800 border-amber-200'
                                                                 }`}
                                                             >
                                                                 {tx.status}
