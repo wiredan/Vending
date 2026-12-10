@@ -1,16 +1,13 @@
 import React, { useState } from 'react';
 import {
-  FiShield,
   FiChevronDown,
   FiChevronUp,
-  FiGlobe,
   FiCpu,
   FiLayers,
   FiCheckCircle,
   FiCompass,
   FiTarget,
   FiCode,
-  FiArrowUpRight,
 } from 'react-icons/fi';
 
 export default function GlobalCompanyBanner({
@@ -21,67 +18,46 @@ export default function GlobalCompanyBanner({
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <header className="relative w-full bg-white text-slate-900 border-b border-slate-200 shadow-2xs overflow-hidden">
+    <header
+      data-website-url={websiteUrl}
+      data-website-label={websiteLabel}
+      className="relative w-full bg-white/95 text-slate-900 border-b border-slate-200/90 backdrop-blur-xs shadow-2xs"
+    >
       {/* Top Flagship Accent Line */}
       <div className="h-0.5 w-full bg-gradient-to-r from-blue-600 via-sky-400 to-amber-400" />
 
-      <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
-        {/* Compact Flagship Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-base sm:text-lg font-black tracking-tight text-blue-700">
-                {brandName}
-              </span>
-
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-extrabold uppercase tracking-wider">
-                <FiShield size={11} className="text-blue-600 shrink-0" />
-                Digital Data Marketplace
-              </span>
-
-              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-semibold">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                Instant Connectivity
-              </span>
-            </div>
-
-            <p className="text-xs font-medium text-slate-600 tracking-wide leading-snug">
-              Next-Generation Digital Data Marketplace &bull;{' '}
-              <span className="text-blue-700 font-semibold">Smart. Secure. Seamless. Instant Connectivity.</span>
-            </p>
+      <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-2">
+        {/* Streamlined Utility Bar */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 truncate">
+              Smart &bull; Secure &bull; Instant
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <a
-              href={websiteUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 hover:border-blue-300 hover:bg-slate-100 text-xs font-bold transition-colors"
-            >
-              <FiGlobe className="text-blue-600 shrink-0" size={14} />
-              <span>{websiteLabel}</span>
-              <FiArrowUpRight className="text-slate-400 shrink-0" size={13} />
-            </a>
-
-            <button
-              type="button"
-              onClick={() => setExpanded((prev) => !prev)}
-              aria-expanded={expanded}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 text-xs font-black uppercase tracking-wider transition-colors shadow-2xs cursor-pointer"
-            >
-              <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
-              {expanded ? <FiChevronUp size={15} /> : <FiChevronDown size={15} />}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+              expanded
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 shadow-2xs'
+            }`}
+          >
+            <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
+            {expanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
+          </button>
         </div>
 
         {/* Expandable Full Details Section */}
         {expanded && (
-          <div className="mt-4 pt-4 border-t border-slate-200 space-y-4 text-slate-800">
+          <div className="mt-3.5 pt-3.5 border-t border-slate-200 space-y-4 text-slate-800">
             {/* Hero & About */}
-            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2">
+            <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-700">
+                <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700">
                   1. About {brandName}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-500">
@@ -112,7 +88,7 @@ export default function GlobalCompanyBanner({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="bg-slate-50/80 border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 transition-colors">
+                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
                   <h3 className="text-sm font-black text-slate-900">High-Quality Data Bundle Purchasing</h3>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
@@ -130,7 +106,7 @@ export default function GlobalCompanyBanner({
                   </ul>
                 </div>
 
-                <div className="bg-slate-50/80 border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 transition-colors">
+                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
                   <h3 className="text-sm font-black text-slate-900">Advanced Payment Infrastructure</h3>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
@@ -148,7 +124,7 @@ export default function GlobalCompanyBanner({
                   </ul>
                 </div>
 
-                <div className="bg-slate-50/80 border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 transition-colors">
+                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
                   <h3 className="text-sm font-black text-slate-900">Intelligent Automation</h3>
                   <ul className="space-y-1.5 text-xs sm:text-sm text-slate-600">
                     <li className="flex items-start gap-2">
@@ -162,7 +138,7 @@ export default function GlobalCompanyBanner({
                   </ul>
                 </div>
 
-                <div className="bg-slate-50/80 border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 transition-colors">
+                <div className="bg-white border border-slate-200 hover:border-blue-300 rounded-2xl p-4 space-y-2 shadow-2xs transition-colors">
                   <div className="flex items-center gap-2">
                     <FiCpu className="text-blue-600 shrink-0" size={15} />
                     <h3 className="text-sm font-black text-slate-900">Blockchain Technology Integration</h3>
@@ -186,7 +162,7 @@ export default function GlobalCompanyBanner({
 
             {/* 3. Vision, 4. Mission, 5. Technology & 6. Commitment */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
+              <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-blue-700">
                   <FiCompass size={14} />
                   <span>3. Our Vision</span>
@@ -208,7 +184,7 @@ export default function GlobalCompanyBanner({
                 </p>
               </div>
 
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
+              <div className="bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-blue-700">
                   <FiCode size={14} />
                   <span>5. Technology &amp; Development</span>
