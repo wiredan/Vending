@@ -1,17 +1,14 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import {
-  FiShield,
   FiChevronDown,
   FiChevronUp,
-  FiGlobe,
   FiCpu,
   FiLayers,
   FiCheckCircle,
   FiCompass,
   FiTarget,
   FiCode,
-  FiArrowUpRight,
 } from 'react-icons/fi';
 import { useAuth } from './context/AuthContext';
 import Navbar, { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme, writeSavedTheme } from './components/Navbar';
@@ -21,8 +18,6 @@ import VendingTeam from './pages/VendingTeam';
 
 function GlobalCompanyBanner({
   brandName = 'DATAPURCHASE.UK',
-  websiteUrl = 'https://datapurchase.uk',
-  websiteLabel = 'datapurchase.uk',
   theme = 'white',
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -32,84 +27,60 @@ function GlobalCompanyBanner({
     <header
       className={`w-full border-b transition-colors duration-200 ${
         isBrown
-          ? 'bg-[#efe5d8] text-[#3b2818] border-[#d6c3ab]'
-          : 'bg-white text-slate-900 border-slate-200 shadow-2xs'
+          ? 'bg-[#efe5d8]/95 text-[#3b2818] border-[#d6c3ab]'
+          : 'bg-white/95 text-slate-900 border-slate-200/90 backdrop-blur-xs shadow-2xs'
       }`}
     >
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3">
-        {/* Compact Flagship Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`text-sm sm:text-base font-black tracking-tight ${
-                  isBrown ? 'text-[#2b1c10]' : 'text-blue-700'
-                }`}
-              >
-                {brandName}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
-                  isBrown
-                    ? 'bg-[#e3d4c0] border-[#c8b090] text-[#4a321f]'
-                    : 'bg-blue-50 border-blue-200 text-blue-700'
-                }`}
-              >
-                <FiShield size={11} /> Digital Data Marketplace
-              </span>
-              <span
-                className={`hidden md:inline-flex items-center text-[11px] font-medium ${
-                  isBrown ? 'text-[#6e5239]' : 'text-slate-500'
-                }`}
-              >
-                Smart &bull; Secure &bull; Instant Connectivity
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={websiteUrl}
-              target="_blank"
-              rel="noreferrer"
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
-                isBrown
-                  ? 'bg-[#f5eee6] border-[#cfb99d] text-[#3b2818] hover:bg-[#e7dac8]'
-                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2">
+        {/* Streamlined Utility Bar */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isBrown ? 'bg-amber-700' : 'bg-emerald-500'
+              }`}
+            />
+            <span
+              className={`text-[11px] font-extrabold uppercase tracking-wider truncate ${
+                isBrown ? 'text-[#5b412a]' : 'text-slate-600'
               }`}
             >
-              <FiGlobe className={isBrown ? 'text-amber-700 shrink-0' : 'text-blue-600 shrink-0'} size={13} />
-              <span>{websiteLabel}</span>
-              <FiArrowUpRight className={isBrown ? 'text-[#7c5e42] shrink-0' : 'text-slate-400 shrink-0'} size={13} />
-            </a>
-
-            <button
-              type="button"
-              onClick={() => setExpanded((prev) => !prev)}
-              aria-expanded={expanded}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 text-xs font-extrabold uppercase tracking-wider transition-colors cursor-pointer shadow-2xs"
-            >
-              <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
-              {expanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
-            </button>
+              Smart &bull; Secure &bull; Instant
+            </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+              expanded
+                ? isBrown
+                  ? 'bg-[#3b2818] text-[#f5eee6] shadow-xs'
+                  : 'bg-slate-900 text-white shadow-xs'
+                : 'bg-[#F0B90B] hover:bg-[#FCD535] text-slate-950 shadow-2xs'
+            }`}
+          >
+            <span>{expanded ? 'Hide Details' : 'Full Details'}</span>
+            {expanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
+          </button>
         </div>
 
         {/* Expandable Full Details Section */}
         {expanded && (
           <div
-            className={`mt-4 pt-4 border-t space-y-4 ${
+            className={`mt-3.5 pt-3.5 border-t space-y-4 ${
               isBrown ? 'border-[#d6c3ab] text-[#3b2818]' : 'border-slate-200 text-slate-800'
             }`}
           >
             <div
-              className={`border rounded-2xl p-4 sm:p-5 space-y-2 ${
-                isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50 border-slate-200'
+              className={`border rounded-2xl p-4 sm:p-5 space-y-2.5 ${
+                isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50/90 border-slate-200'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
-                  className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md border ${
+                  className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg border ${
                     isBrown
                       ? 'bg-amber-500/15 border-amber-600/30 text-amber-900'
                       : 'bg-blue-50 border-blue-200 text-blue-700'
@@ -150,7 +121,7 @@ function GlobalCompanyBanner({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div
                   className={`border rounded-2xl p-4 space-y-2 ${
-                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200 shadow-2xs'
                   }`}
                 >
                   <h3 className="text-sm font-black">High-Quality Data Bundle Purchasing</h3>
@@ -172,7 +143,7 @@ function GlobalCompanyBanner({
 
                 <div
                   className={`border rounded-2xl p-4 space-y-2 ${
-                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200 shadow-2xs'
                   }`}
                 >
                   <h3 className="text-sm font-black">Advanced Payment Infrastructure</h3>
@@ -194,7 +165,7 @@ function GlobalCompanyBanner({
 
                 <div
                   className={`border rounded-2xl p-4 space-y-2 ${
-                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200 shadow-2xs'
                   }`}
                 >
                   <h3 className="text-sm font-black">Intelligent Automation</h3>
@@ -212,7 +183,7 @@ function GlobalCompanyBanner({
 
                 <div
                   className={`border rounded-2xl p-4 space-y-2 ${
-                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200'
+                    isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-white border-slate-200 shadow-2xs'
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -239,7 +210,7 @@ function GlobalCompanyBanner({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div
                 className={`border rounded-2xl p-4 space-y-2 ${
-                  isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50 border-slate-200'
+                  isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50/90 border-slate-200'
                 }`}
               >
                 <div className={`flex items-center gap-2 text-xs font-black uppercase tracking-wider ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
@@ -265,7 +236,7 @@ function GlobalCompanyBanner({
 
               <div
                 className={`border rounded-2xl p-4 space-y-2 ${
-                  isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50 border-slate-200'
+                  isBrown ? 'bg-[#f5eee6] border-[#d6c3ab]' : 'bg-slate-50/90 border-slate-200'
                 }`}
               >
                 <div className={`flex items-center gap-2 text-xs font-black uppercase tracking-wider ${isBrown ? 'text-amber-800' : 'text-blue-700'}`}>
