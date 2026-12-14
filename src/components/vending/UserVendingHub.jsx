@@ -36,6 +36,7 @@ import {
 import VendingFormTab from './VendingFormTab';
 import VendingModalKYC from './VendingModalKYC';
 import { vendingCache } from '../../utils/vendingCache';
+import { getOrCreateClientIntent, clearClientIntent, CLIENT_INTENT_WINDOW_MS } from '../../utils/purchaseIdempotency';
 import { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme } from '../Navbar';
 
 const NETWORKS = [
@@ -97,7 +98,7 @@ const FAST_REQUEST_TIMEOUT_MS = 3500;
 const CATALOG_REQUEST_TIMEOUT_MS = 10_000;
 const CATALOG_CACHE_TTL_MS = 60_000;
 const WALLET_SYNC_COOLDOWN_MS = 15_000;
-const DUPLICATE_PURCHASE_WINDOW_MS = 10_000;
+const DUPLICATE_PURCHASE_WINDOW_MS = CLIENT_INTENT_WINDOW_MS;
 const COMPACT_PREVIEW_LIMIT = 3;
 
 const hideVendor = (m) =>
@@ -301,7 +302,9 @@ export default function UserVendingHub() {
     const lastSyncAtRef = useRef(0);
     const walletBalanceRef = useRef(0);
     const purchaseInFlightRef = useRef(false);
+    const confirmClickLockRef = useRef(false);
     const recentPurchaseRef = useRef({ key: '', ts: 0 });
+    const completedPurchaseRef = useRef({ key: '', expiresAt: 0, meta: null });
     const headerMenuRef = useRef(null);
     const topBannerRef = useRef(null);
     const dataVendingSectionRef = useRef(null);
@@ -345,6 +348,7 @@ export default function UserVendingHub() {
     const [isEditingConfirmPhone, setIsEditingConfirmPhone] = useState(false);
     const [vendingStatus, setVendingStatus] = useState('');
     const [activePurchaseMeta, setActivePurchaseMeta] = useState(null);
+    const [completedOrderLock, setCompletedOrderLock] = useState(null);
     const [transactions, setTransactions] = useState(() => {
         const cached = vendingCache.get('tx_details', [], rawUserId);
         return Array.isArray(cached) ? cached : [];
@@ -975,6 +979,17 @@ export default function UserVendingHub() {
         const { payload } = buildPurchasePayload(effectivePhone, uid);
         const purchaseKey = `${uid || 'guest'}::${payload.type}::${payload.network}::${payload.dataType}::${payload.productCode}::${payload.amount}::${payload.phone}`;
         const now = Date.now();
+
+        if (completedPurchaseRef.current.key === purchaseKey && now < completedPurchaseRef.current.expiresAt) {
+            setActivePurchaseMeta(completedPurchaseRef.current.meta);
+            setCompletedOrderLock(completedPurchaseRef.current);
+            setVendingStatus('SUCCESS_BANNER');
+            return;
+        }
+
+        const { key: idempotencyKey, storageKey } = getOrCreateClientIntent(payload, DUPLICATE_PURCHASE_WINDOW_MS);
+        const requestPayload = { ...payload, idempotencyKey };
+
         if (recentPurchaseRef.current.key === purchaseKey && (now - recentPurchaseRef.current.ts) < DUPLICATE_PURCHASE_WINDOW_MS) {
             setVendingStatus('🔒 Duplicate purchase prevented. Please wait a few seconds.');
             return;
@@ -982,23 +997,36 @@ export default function UserVendingHub() {
 
         purchaseInFlightRef.current = true;
         recentPurchaseRef.current = { key: purchaseKey, ts: now };
-        setActivePurchaseMeta({
+        const initialMeta = {
             network: String(payload.network || '').toUpperCase(),
             planName: payload.planName || (isAirtime ? 'Airtime Top-Up' : payload.productCode || 'Data Bundle'),
             phone: payload.phone,
             amount: Number(payload.amount || 0),
-        });
+        };
+        setActivePurchaseMeta(initialMeta);
         setVendingStatus('PROCESSING');
 
         try {
             const res = await fetch('/api/vending/purchase', {
                 method: 'POST',
-                headers: apiHeaders(true),
-                body: JSON.stringify(payload)
+                headers: {
+                    ...apiHeaders(true),
+                    'Idempotency-Key': idempotencyKey,
+                },
+                body: JSON.stringify(requestPayload)
             });
             const result = await res.json().catch(() => ({}));
 
             if (Boolean(result.success || (result.message && /success|generated|vended/i.test(result.message)))) {
+                const lockUntil = Date.now() + DUPLICATE_PURCHASE_WINDOW_MS;
+                const completedMeta = {
+                    ...initialMeta,
+                    reference: String(result.reference || result.txRef || result.id || idempotencyKey).trim(),
+                    status: 'Completed',
+                };
+                completedPurchaseRef.current = { key: purchaseKey, expiresAt: lockUntil, meta: completedMeta };
+                setCompletedOrderLock({ key: purchaseKey, expiresAt: lockUntil, meta: completedMeta });
+                setActivePurchaseMeta(completedMeta);
                 setVendingStatus('SUCCESS_BANNER');
                 setTransactions(prev => {
                     const nowTs = Date.now();
@@ -1077,6 +1105,7 @@ export default function UserVendingHub() {
                         updateUser({ balance: restoredBal });
                     }
                 }
+                clearClientIntent(storageKey);
                 recentPurchaseRef.current = { key: '', ts: 0 };
                 setVendingStatus(`❌ ${hideVendor(result.error || result.message) || 'Could not complete.'}`);
                 fetchWalletAndAccount();
@@ -1087,12 +1116,13 @@ export default function UserVendingHub() {
             setVendingStatus('❌ Network error.');
         } finally {
             purchaseInFlightRef.current = false;
+            confirmClickLockRef.current = false;
         }
     };
 
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
+        if (purchaseInFlightRef.current || confirmClickLockRef.current || vendingStatus === 'PROCESSING') return;
         if (activeTab === 'airtime') {
             const amt = Number(airtimeAmount);
             if (!Number.isFinite(amt) || amt <= 0) return alert('Enter a valid airtime amount.');
@@ -1107,17 +1137,23 @@ export default function UserVendingHub() {
     };
 
     const handleConfirmPhoneAndProceed = async () => {
-        if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
+        if (confirmClickLockRef.current || purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
         const cleanedPhone = String(confirmPhoneValue || '').trim();
         if (!cleanedPhone) return alert('Enter recipient phone.');
+        confirmClickLockRef.current = true;
         setRecipientPhone(cleanedPhone);
         const ev = pendingPurchaseEvent;
         setPendingPurchaseEvent(null);
         setIsEditingConfirmPhone(false);
-        await executePurchaseFlow(ev, cleanedPhone);
+        try {
+            await executePurchaseFlow(ev, cleanedPhone);
+        } finally {
+            confirmClickLockRef.current = false;
+        }
     };
 
     const handleCancelPhoneConfirm = () => {
+        confirmClickLockRef.current = false;
         setPendingPurchaseEvent(null);
         setIsEditingConfirmPhone(false);
     };
@@ -1150,6 +1186,32 @@ export default function UserVendingHub() {
     const currentRouteStatus = useMemo(() => getNetworkRouteStatus(selectedNetwork, selectedDataType), [selectedNetwork, selectedDataType]);
     const isW = theme !== 'brown';
     const ui = useMemo(() => buildUiTheme(), []);
+
+    const activeDraftKey = useMemo(() => {
+        const uid = resolveUserId(user) === 'guest' ? '' : resolveUserId(user);
+        if (activeTab === 'airtime') {
+            const amt = Number(airtimeAmount || 0);
+            const ph = String(recipientPhone || user?.phone || '08030000000').trim();
+            return `${uid || 'guest'}::airtime::${selectedNetwork}::airtime::airtime::${amt}::${ph}`;
+        }
+        const pkg = packages.find(p => p.productCode === selectedPackage || p.name === selectedPackage);
+        const code = pkg?.productCode || selectedPackage || '';
+        const amt = Number(pkg?.retailPrice ?? 0);
+        const ph = String(recipientPhone || user?.phone || '08030000000').trim();
+        const dType = pkg?.dataType || selectedDataType;
+        return `${uid || 'guest'}::data::${selectedNetwork}::${dType}::${code}::${amt}::${ph}`;
+    }, [user, activeTab, airtimeAmount, recipientPhone, selectedNetwork, packages, selectedPackage, selectedDataType]);
+
+    const isOrderAlreadyCompleted = Boolean(
+        completedOrderLock &&
+        completedOrderLock.key === activeDraftKey &&
+        Date.now() < completedOrderLock.expiresAt
+    );
+
+    const isBuyButtonDeactivated =
+        vendingStatus === 'PROCESSING' ||
+        purchaseInFlightRef.current ||
+        isOrderAlreadyCompleted;
 
     const greetingName = useMemo(() => {
         const rawFirst = String(names.first || user?.username || 'USER').trim().toUpperCase();
@@ -1186,6 +1248,7 @@ export default function UserVendingHub() {
     const isSuccessBanner = vendingStatus === 'SUCCESS_BANNER';
     const isPendingBanner = vendingStatus.startsWith('⏳');
     const isErrorBanner = vendingStatus.startsWith('❌') || vendingStatus.startsWith('🔒');
+    const displayedPurchaseDetails = activePurchaseMeta || completedOrderLock?.meta || null;
 
     return (
         <div
@@ -1232,24 +1295,42 @@ export default function UserVendingHub() {
                 </div>
             )}
 
-            {/* Top Green Successful Banner on Successful Purchase */}
+            {/* Top Green Successful Banner with Purchase Details on Successful Purchase */}
             {isSuccessBanner && (
                 <div
                     role="status"
                     aria-live="polite"
-                    className="px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-emerald-100/90 to-teal-50 border border-emerald-400 shadow-md flex items-center justify-between gap-3"
+                    className="px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-emerald-100/90 to-teal-50 border border-emerald-400 shadow-md flex items-start justify-between gap-3"
                 >
-                    <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white shadow-sm flex items-center justify-center shrink-0">
+                    <div className="flex items-start gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white shadow-sm flex items-center justify-center shrink-0 mt-0.5">
                             <FiCheckCircle size={18} />
                         </span>
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-1">
                             <div className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
-                                Verified Settlement
+                                Verified Settlement • Single Purchase Locked
                             </div>
-                            <span className="text-sm font-black tracking-wide text-emerald-950">
+                            <div className="text-sm font-black tracking-wide text-emerald-950">
                                 Successful
-                            </span>
+                            </div>
+                            {displayedPurchaseDetails && (
+                                <div className="text-xs font-mono text-emerald-950/90 space-y-0.5 pt-0.5">
+                                    <div className="font-bold truncate">
+                                        {displayedPurchaseDetails.network} • {displayedPurchaseDetails.planName}
+                                    </div>
+                                    <div>
+                                        Recipient: <span className="font-bold">{displayedPurchaseDetails.phone}</span>
+                                        {Number(displayedPurchaseDetails.amount) > 0 && (
+                                            <span> • ₦{Number(displayedPurchaseDetails.amount).toLocaleString()}</span>
+                                        )}
+                                    </div>
+                                    {displayedPurchaseDetails.reference && (
+                                        <div className="text-[11px] text-emerald-800 truncate">
+                                            Ref: {displayedPurchaseDetails.reference}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                     <button
@@ -1616,7 +1697,10 @@ export default function UserVendingHub() {
                     recipientPhone={recipientPhone}
                     setRecipientPhone={setRecipientPhone}
                     handlePurchase={handlePurchase}
-                    vendingStatus={vendingStatus}
+                    vendingStatus={isOrderAlreadyCompleted && vendingStatus !== 'PROCESSING' ? 'COMPLETED_LOCKED' : vendingStatus}
+                    disabled={isBuyButtonDeactivated}
+                    isPurchaseLocked={isBuyButtonDeactivated}
+                    isOrderCompleted={isOrderAlreadyCompleted}
                     voucherListReceipts={[]}
                     voucherReceipt={null}
                 />
