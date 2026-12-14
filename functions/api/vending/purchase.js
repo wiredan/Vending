@@ -1,6 +1,8 @@
 import { jsonResponse } from '../auth/_helpers.js';
 import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from '../utils/meledataCatalog.js';
 
+const AUTO_DUPLICATE_WINDOW_SECONDS = 15;
+
 function maskGateway(val) {
   return String(val || '')
     .replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway')
@@ -143,6 +145,48 @@ export async function onRequestPost(context) {
       );
     }
 
+    const ledgerUserId = userRow.uuid || userRow.id;
+    const recentDuplicate = await env.DB
+      .prepare(
+        `SELECT id, status, gateway_ref
+         FROM vending_orders
+         WHERE (user_id = ? OR user_uuid = ?)
+           AND type = ?
+           AND network = ?
+           AND data_type = ?
+           AND product_code = ?
+           AND recipient_phone = ?
+           AND ROUND(CAST(amount AS REAL), 2) = ?
+           AND status IN ('pending', 'completed')
+           AND datetime(created_at) >= datetime('now', ?)
+         ORDER BY created_at DESC
+         LIMIT 1`
+      )
+      .bind(
+        ledgerUserId,
+        ledgerUserId,
+        orderType,
+        network,
+        dataType,
+        productCode,
+        phone,
+        totalCharge,
+        `-${AUTO_DUPLICATE_WINDOW_SECONDS} seconds`
+      )
+      .first();
+
+    if (recentDuplicate) {
+      return jsonResponse(
+        {
+          success: false,
+          error: `Duplicate purchase error: an identical ${orderType} order (${recentDuplicate.gateway_ref || recentDuplicate.id}) is already ${recentDuplicate.status}.`,
+          orderId: recentDuplicate.id,
+          reference: recentDuplicate.gateway_ref || recentDuplicate.id,
+        },
+        409
+      );
+    }
+
     // 1. Atomically debit/hold buyer balance BEFORE calling upstream gateway
     const debitRes = await env.DB
       .prepare(
@@ -182,7 +226,6 @@ export async function onRequestPost(context) {
     const marginPercent = orderType === 'data' ? Math.round(marginRate * 100) : 0;
     const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
     orderId = crypto.randomUUID();
-    const ledgerUserId = userRow.uuid || userRow.id;
     let gatewayRef = requestRef;
     let fulfilled = false;
     let explicitFailure = false;
@@ -406,7 +449,9 @@ export async function onRequestPost(context) {
       {
         success: false,
         pending: true,
-        error: 'Fulfillment gateway is processing; order is pending verification.',
+        error: uncertainOutcome
+          ? 'Fulfillment gateway is processing or timed out; order is pending verification.'
+          : 'Fulfillment gateway is processing; order is pending verification.',
         newBalance: postDebitBalance,
         balance: postDebitBalance,
         current_balance: postDebitBalance,
