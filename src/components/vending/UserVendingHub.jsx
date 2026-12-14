@@ -303,6 +303,7 @@ export default function UserVendingHub() {
     const walletBalanceRef = useRef(0);
     const purchaseInFlightRef = useRef(false);
     const confirmClickLockRef = useRef(false);
+    const vendingStatusRef = useRef('');
     const recentPurchaseRef = useRef({ key: '', ts: 0 });
     const completedPurchaseRef = useRef({ key: '', expiresAt: 0, meta: null });
     const headerMenuRef = useRef(null);
@@ -349,6 +350,7 @@ export default function UserVendingHub() {
     const [vendingStatus, setVendingStatus] = useState('');
     const [activePurchaseMeta, setActivePurchaseMeta] = useState(null);
     const [completedOrderLock, setCompletedOrderLock] = useState(null);
+    const [lockNowTick, setLockNowTick] = useState(() => Date.now());
     const [transactions, setTransactions] = useState(() => {
         const cached = vendingCache.get('tx_details', [], rawUserId);
         return Array.isArray(cached) ? cached : [];
@@ -373,9 +375,31 @@ export default function UserVendingHub() {
     const isAgent = isAgentAccount(user);
     const canSeeTeamLink = isAdminUser || isAgent;
 
+    const setTrackedVendingStatus = useCallback((nextStatus) => {
+        vendingStatusRef.current = nextStatus;
+        setVendingStatus(nextStatus);
+    }, []);
+
     useEffect(() => {
         walletBalanceRef.current = Number(walletBalance || 0);
     }, [walletBalance]);
+
+    useEffect(() => {
+        vendingStatusRef.current = vendingStatus;
+    }, [vendingStatus]);
+
+    useEffect(() => {
+        if (!completedOrderLock?.expiresAt) return;
+        const remainingMs = completedOrderLock.expiresAt - Date.now();
+        if (remainingMs <= 0) {
+            setLockNowTick(Date.now());
+            return;
+        }
+        const timer = setTimeout(() => {
+            setLockNowTick(Date.now());
+        }, remainingMs + 50);
+        return () => clearTimeout(timer);
+    }, [completedOrderLock]);
 
     useEffect(() => {
         if (vendingStatus === 'PROCESSING' || vendingStatus === 'SUCCESS_BANNER') {
@@ -558,14 +582,14 @@ export default function UserVendingHub() {
                     vendingCache.set('tx_details', next, rawUserId);
                     return next;
                 });
-                setVendingStatus('SUCCESS_BANNER');
+                setTrackedVendingStatus('SUCCESS_BANNER');
                 fetchWalletAndAccount();
                 fetchTransactionDetails();
             } else {
-                setVendingStatus(`❌ ${hideVendor(data?.error) || 'Could not claim bonus.'}`);
+                setTrackedVendingStatus(`❌ ${hideVendor(data?.error) || 'Could not claim bonus.'}`);
             }
         } catch {
-            setVendingStatus('❌ Network error claiming bonus.');
+            setTrackedVendingStatus('❌ Network error claiming bonus.');
         } finally {
             setClaimingBonus(false);
         }
@@ -633,7 +657,7 @@ export default function UserVendingHub() {
                             updateUser({ balance: updated });
                         }
                         if (Number(syncData.synced_new_deposits || 0) > 0 || updated > prevBal) {
-                            setVendingStatus('SUCCESS_BANNER');
+                            setTrackedVendingStatus('SUCCESS_BANNER');
                         }
                     }
                 }
@@ -651,7 +675,7 @@ export default function UserVendingHub() {
 
         syncInFlightRef.current = task;
         return task;
-    }, [user, rawUserId, apiHeaders, fetchWalletAndAccount, updateUser]);
+    }, [user, rawUserId, apiHeaders, fetchWalletAndAccount, updateUser, setTrackedVendingStatus]);
 
     useEffect(() => {
         if (authLoading) return;
@@ -904,7 +928,7 @@ export default function UserVendingHub() {
                 fetchWalletAndAccount();
             } else if (data.pending) {
                 setShowModal(false);
-                setVendingStatus('PENDING');
+                setTrackedVendingStatus('PENDING');
                 fetchWalletAndAccount();
             } else {
                 alert(hideVendor(data.error) || 'Failed');
@@ -958,7 +982,7 @@ export default function UserVendingHub() {
 
     const executePurchaseFlow = async (e, overridePhone) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
+        if (purchaseInFlightRef.current || vendingStatusRef.current === 'PROCESSING') return;
 
         const effectivePhone = overridePhone !== undefined ? String(overridePhone || '').trim() : String(recipientPhone || '').trim();
         const isAirtime = activeTab === 'airtime';
@@ -983,7 +1007,8 @@ export default function UserVendingHub() {
         if (completedPurchaseRef.current.key === purchaseKey && now < completedPurchaseRef.current.expiresAt) {
             setActivePurchaseMeta(completedPurchaseRef.current.meta);
             setCompletedOrderLock(completedPurchaseRef.current);
-            setVendingStatus('SUCCESS_BANNER');
+            setLockNowTick(now);
+            setTrackedVendingStatus('SUCCESS_BANNER');
             return;
         }
 
@@ -991,7 +1016,7 @@ export default function UserVendingHub() {
         const requestPayload = { ...payload, idempotencyKey };
 
         if (recentPurchaseRef.current.key === purchaseKey && (now - recentPurchaseRef.current.ts) < DUPLICATE_PURCHASE_WINDOW_MS) {
-            setVendingStatus('🔒 Duplicate purchase prevented. Please wait a few seconds.');
+            setTrackedVendingStatus('🔒 Duplicate purchase prevented. Please wait a few seconds.');
             return;
         }
 
@@ -1004,7 +1029,7 @@ export default function UserVendingHub() {
             amount: Number(payload.amount || 0),
         };
         setActivePurchaseMeta(initialMeta);
-        setVendingStatus('PROCESSING');
+        setTrackedVendingStatus('PROCESSING');
 
         try {
             const res = await fetch('/api/vending/purchase', {
@@ -1026,8 +1051,9 @@ export default function UserVendingHub() {
                 };
                 completedPurchaseRef.current = { key: purchaseKey, expiresAt: lockUntil, meta: completedMeta };
                 setCompletedOrderLock({ key: purchaseKey, expiresAt: lockUntil, meta: completedMeta });
+                setLockNowTick(Date.now());
                 setActivePurchaseMeta(completedMeta);
-                setVendingStatus('SUCCESS_BANNER');
+                setTrackedVendingStatus('SUCCESS_BANNER');
                 setTransactions(prev => {
                     const nowTs = Date.now();
                     const next = [
@@ -1093,7 +1119,7 @@ export default function UserVendingHub() {
                     vendingCache.set('tx_details', next, rawUserId);
                     return next;
                 });
-                setVendingStatus(`⏳ ${hideVendor(result.error || result.message) || 'Order is pending verification.'}`);
+                setTrackedVendingStatus(`⏳ ${hideVendor(result.error || result.message) || 'Order is pending verification.'}`);
                 fetchWalletAndAccount();
                 fetchTransactionDetails();
             } else {
@@ -1107,13 +1133,13 @@ export default function UserVendingHub() {
                 }
                 clearClientIntent(storageKey);
                 recentPurchaseRef.current = { key: '', ts: 0 };
-                setVendingStatus(`❌ ${hideVendor(result.error || result.message) || 'Could not complete.'}`);
+                setTrackedVendingStatus(`❌ ${hideVendor(result.error || result.message) || 'Could not complete.'}`);
                 fetchWalletAndAccount();
                 fetchTransactionDetails();
             }
         } catch {
             recentPurchaseRef.current = { key: '', ts: 0 };
-            setVendingStatus('❌ Network error.');
+            setTrackedVendingStatus('❌ Network error.');
         } finally {
             purchaseInFlightRef.current = false;
             confirmClickLockRef.current = false;
@@ -1122,7 +1148,7 @@ export default function UserVendingHub() {
 
     const handlePurchase = async (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
-        if (purchaseInFlightRef.current || confirmClickLockRef.current || vendingStatus === 'PROCESSING') return;
+        if (purchaseInFlightRef.current || confirmClickLockRef.current || vendingStatusRef.current === 'PROCESSING') return;
         if (activeTab === 'airtime') {
             const amt = Number(airtimeAmount);
             if (!Number.isFinite(amt) || amt <= 0) return alert('Enter a valid airtime amount.');
@@ -1137,7 +1163,7 @@ export default function UserVendingHub() {
     };
 
     const handleConfirmPhoneAndProceed = async () => {
-        if (confirmClickLockRef.current || purchaseInFlightRef.current || vendingStatus === 'PROCESSING') return;
+        if (confirmClickLockRef.current || purchaseInFlightRef.current || vendingStatusRef.current === 'PROCESSING') return;
         const cleanedPhone = String(confirmPhoneValue || '').trim();
         if (!cleanedPhone) return alert('Enter recipient phone.');
         confirmClickLockRef.current = true;
@@ -1205,7 +1231,7 @@ export default function UserVendingHub() {
     const isOrderAlreadyCompleted = Boolean(
         completedOrderLock &&
         completedOrderLock.key === activeDraftKey &&
-        Date.now() < completedOrderLock.expiresAt
+        lockNowTick < completedOrderLock.expiresAt
     );
 
     const isBuyButtonDeactivated =
@@ -1335,7 +1361,7 @@ export default function UserVendingHub() {
                     </div>
                     <button
                         type="button"
-                        onClick={() => setVendingStatus('')}
+                        onClick={() => setTrackedVendingStatus('')}
                         className="text-xs font-bold px-2 py-1 rounded-lg text-emerald-800 hover:bg-emerald-200/70 cursor-pointer transition-colors shrink-0"
                         title="Dismiss"
                     >
@@ -1357,7 +1383,7 @@ export default function UserVendingHub() {
                     </div>
                     <button
                         type="button"
-                        onClick={() => setVendingStatus('')}
+                        onClick={() => setTrackedVendingStatus('')}
                         className="text-xs font-bold px-2 py-1 rounded-lg text-amber-800 hover:bg-amber-200/70 cursor-pointer transition-colors shrink-0"
                         title="Dismiss"
                     >
@@ -1663,7 +1689,7 @@ export default function UserVendingHub() {
                         </div>
                         <button
                             type="button"
-                            onClick={() => setVendingStatus('')}
+                            onClick={() => setTrackedVendingStatus('')}
                             className="text-xs font-bold px-2 py-1 rounded hover:bg-rose-100 cursor-pointer"
                         >
                             ✕
