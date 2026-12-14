@@ -1,7 +1,7 @@
 import { jsonResponse } from '../auth/_helpers.js';
 import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from '../utils/meledataCatalog.js';
 
-const AUTO_DUPLICATE_WINDOW_SECONDS = 15;
+const AUTO_DUPLICATE_WINDOW_SECONDS = 35;
 
 function maskGateway(val) {
   return String(val || '')
