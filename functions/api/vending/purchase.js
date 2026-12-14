@@ -1,6 +1,9 @@
 import { jsonResponse } from '../auth/_helpers.js';
 import { getCatalogPackages, resolveMeleNetwork, MELEDATA_BASE_URL, DATA_PROFIT_MARGIN_RATE } from '../utils/meledataCatalog.js';
 
+const CLICK_LOCK_WINDOW_MS = 35000;
+const GATEWAY_TIMEOUT_MS = 30000;
+
 function maskGateway(val) {
   return String(val || '')
     .replace(/pey(?:flex)?|pevf(?:lex)?/gi, 'Gateway')
@@ -53,6 +56,89 @@ function buildVoucherSlip(network, amount, index, baseRef) {
   };
 }
 
+async function ensureClickLockTable(db) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS vending_idempotency_locks (
+        idempotency_key TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        order_id TEXT,
+        status TEXT NOT NULL DEFAULT 'processing',
+        response_json TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`
+    )
+    .run();
+  await db
+    .prepare(
+      `CREATE INDEX IF NOT EXISTS idx_vending_idempotency_expires
+       ON vending_idempotency_locks(expires_at)`
+    )
+    .run();
+}
+
+async function claimClickLock(db, lockKey, userId) {
+  await ensureClickLockTable(db);
+  const now = Date.now();
+  const expiresAt = now + CLICK_LOCK_WINDOW_MS;
+
+  await db
+    .prepare('DELETE FROM vending_idempotency_locks WHERE expires_at <= ?')
+    .bind(now)
+    .run();
+
+  const insertRes = await db
+    .prepare(
+      `INSERT OR IGNORE INTO vending_idempotency_locks
+        (idempotency_key, user_id, order_id, status, response_json, created_at, expires_at)
+       VALUES (?, ?, NULL, 'processing', NULL, ?, ?)`
+    )
+    .bind(lockKey, userId, now, expiresAt)
+    .run();
+
+  if (Number(insertRes?.meta?.changes ?? 0) > 0) {
+    return { acquired: true, existing: null };
+  }
+
+  const existing = await db
+    .prepare(
+      `SELECT idempotency_key, user_id, order_id, status, response_json, expires_at
+       FROM vending_idempotency_locks
+       WHERE idempotency_key = ? LIMIT 1`
+    )
+    .bind(lockKey)
+    .first();
+
+  return { acquired: false, existing: existing || null };
+}
+
+async function finalizeClickLock(db, lockKey, orderId, status, responsePayload) {
+  if (!lockKey) return;
+  try {
+    await db
+      .prepare(
+        `UPDATE vending_idempotency_locks
+         SET order_id = COALESCE(?, order_id),
+             status = ?,
+             response_json = ?
+         WHERE idempotency_key = ?`
+      )
+      .bind(orderId || null, status, JSON.stringify(responsePayload), lockKey)
+      .run();
+  } catch {}
+}
+
+async function releaseClickLock(db, lockKey) {
+  if (!lockKey) return;
+  try {
+    await db
+      .prepare('DELETE FROM vending_idempotency_locks WHERE idempotency_key = ?')
+      .bind(lockKey)
+      .run();
+  } catch {}
+}
+
 export async function onRequestPost(context) {
   const { request, env } = context;
   let userDebited = false;
@@ -60,6 +146,8 @@ export async function onRequestPost(context) {
   let debitedAmount = 0;
   let orderId = null;
   let orderInserted = false;
+  let clickLockKey = '';
+  let lockAcquired = false;
 
   try {
     if (!env?.DB) {
@@ -117,8 +205,50 @@ export async function onRequestPost(context) {
       return jsonResponse({ success: false, error: 'Recipient phone number is required.' }, 400);
     }
 
+    const totalCharge = toMoneyNumber(orderType === 'data' ? unitAmount : unitAmount * quantity);
+    const headerKey = String(request.headers.get('Idempotency-Key') || body?.idempotencyKey || '').trim();
+    const clickFingerprint = [
+      uid,
+      orderType,
+      network,
+      dataType,
+      productCode || (orderType === 'airtime' ? 'airtime' : ''),
+      totalCharge,
+      phone || '',
+      quantity,
+    ].join('::');
+    clickLockKey = headerKey
+      ? `click:${uid}:${headerKey}`
+      : `click:${clickFingerprint}`;
+
+    const lockResult = await claimClickLock(env.DB, clickLockKey, uid);
+    if (!lockResult.acquired) {
+      const existing = lockResult.existing;
+      if (existing?.response_json) {
+        try {
+          const cachedResp = JSON.parse(existing.response_json);
+          return jsonResponse({
+            ...cachedResp,
+            duplicateBlocked: true,
+          });
+        } catch {}
+      }
+      return jsonResponse(
+        {
+          success: false,
+          duplicateBlocked: true,
+          pending: true,
+          error: 'Duplicate purchase blocked: this order is already being processed.',
+          orderId: existing?.order_id || undefined,
+        },
+        409
+      );
+    }
+    lockAcquired = true;
+
     const meleApiKey = String(env?.MELEDATA_API_KEY || '').trim();
     if (!meleApiKey) {
+      await releaseClickLock(env.DB, clickLockKey);
       return jsonResponse(
         { success: false, error: 'Vending gateway is not configured. Please try again later.' },
         503
@@ -131,12 +261,13 @@ export async function onRequestPost(context) {
       .first();
 
     if (!userRow) {
+      await releaseClickLock(env.DB, clickLockKey);
       return jsonResponse({ success: false, error: 'User account not found.' }, 404);
     }
 
-    const totalCharge = toMoneyNumber(orderType === 'data' ? unitAmount : unitAmount * quantity);
     const currentBalance = toMoneyNumber(userRow.balance);
     if (currentBalance < totalCharge) {
+      await releaseClickLock(env.DB, clickLockKey);
       return jsonResponse(
         { success: false, error: `Insufficient wallet balance (₦${currentBalance.toLocaleString()} available).` },
         400
@@ -156,6 +287,7 @@ export async function onRequestPost(context) {
 
     const debitChanges = Number(debitRes?.meta?.changes ?? 0);
     if (debitChanges === 0) {
+      await releaseClickLock(env.DB, clickLockKey);
       const latestUser = await env.DB
         .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
         .bind(userRow.id)
@@ -220,7 +352,7 @@ export async function onRequestPost(context) {
     orderInserted = true;
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+    const timer = controller ? setTimeout(() => controller.abort(), GATEWAY_TIMEOUT_MS) : null;
     try {
       const endpoint =
         orderType === 'data'
@@ -325,7 +457,7 @@ export async function onRequestPost(context) {
           ),
       ]);
 
-      return jsonResponse({
+      const successPayload = {
         success: true,
         message: isVoucher
           ? `Successfully generated ${quantity} Airtime E-PIN Voucher Slip(s) via Gateway.`
@@ -336,7 +468,10 @@ export async function onRequestPost(context) {
         amountDebited: totalCharge,
         reference: gatewayRef,
         ...(vouchers.length > 0 ? { vouchers, voucher: vouchers[0] } : {}),
-      });
+      };
+
+      await finalizeClickLock(env.DB, clickLockKey, orderId, 'completed', successPayload);
+      return jsonResponse(successPayload);
     }
 
     if (explicitFailure) {
@@ -388,6 +523,7 @@ export async function onRequestPost(context) {
         ? toMoneyNumber(refundedUser.balance)
         : toMoneyNumber(postDebitBalance + totalCharge);
 
+      await releaseClickLock(env.DB, clickLockKey);
       return jsonResponse(
         {
           success: false,
@@ -402,20 +538,20 @@ export async function onRequestPost(context) {
     }
 
     // Uncertain / timed-out / pending outcome: balance remains held and order stays 'pending'
-    return jsonResponse(
-      {
-        success: false,
-        pending: true,
-        error: 'Fulfillment gateway is processing; order is pending verification.',
-        newBalance: postDebitBalance,
-        balance: postDebitBalance,
-        current_balance: postDebitBalance,
-        amountHeld: totalCharge,
-        reference: gatewayRef,
-        orderId,
-      },
-      202
-    );
+    const pendingPayload = {
+      success: false,
+      pending: true,
+      error: 'Fulfillment gateway is processing; order is pending verification.',
+      newBalance: postDebitBalance,
+      balance: postDebitBalance,
+      current_balance: postDebitBalance,
+      amountHeld: totalCharge,
+      reference: gatewayRef,
+      orderId,
+    };
+
+    await finalizeClickLock(env.DB, clickLockKey, orderId, 'pending', pendingPayload);
+    return jsonResponse(pendingPayload, 202);
   } catch (err) {
     // Safety net: if user was debited before an unexpected crash, refund automatically
     if (userDebited && debitedUserId && debitedAmount > 0 && env?.DB) {
@@ -436,6 +572,9 @@ export async function onRequestPost(context) {
             .run();
         }
       } catch {}
+    }
+    if (lockAcquired && env?.DB && clickLockKey) {
+      await releaseClickLock(env.DB, clickLockKey);
     }
     return jsonResponse({ success: false, error: err?.message || 'Vending purchase failed.' }, 500);
   }
