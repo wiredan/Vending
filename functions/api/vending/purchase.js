@@ -541,7 +541,9 @@ export async function onRequestPost(context) {
     const pendingPayload = {
       success: false,
       pending: true,
-      error: 'Fulfillment gateway is processing; order is pending verification.',
+      error: uncertainOutcome
+        ? 'Fulfillment gateway timed out or returned an uncertain status; order is pending verification.'
+        : 'Fulfillment gateway is processing; order is pending verification.',
       newBalance: postDebitBalance,
       balance: postDebitBalance,
       current_balance: postDebitBalance,
