@@ -56,10 +56,24 @@ export default function VendingFormTab({
     setRecipientPhone,
     handlePurchase,
     vendingStatus,
+    disabled = false,
+    isPurchaseLocked = false,
+    isOrderCompleted = false,
     voucherListReceipts,
     voucherReceipt
 }) {
-    const isProcessing = vendingStatus?.startsWith('Processing');
+    const statusText = String(vendingStatus || '');
+    const isProcessing =
+        statusText === 'PROCESSING' ||
+        statusText === 'Processing...' ||
+        /^processing/i.test(statusText);
+    const isLockedAfterSuccess = Boolean(
+        isOrderCompleted || statusText === 'COMPLETED_LOCKED'
+    );
+    const isButtonDeactivated = Boolean(
+        disabled || isPurchaseLocked || isProcessing || isLockedAfterSuccess
+    );
+
     const safePackages = Array.isArray(filteredPackages) ? filteredPackages : [];
     const safeVoucherDenominations = Array.isArray(voucherDenominations) ? voucherDenominations : [];
     const safeVoucherListReceipts = Array.isArray(voucherListReceipts) ? voucherListReceipts : [];
@@ -74,15 +88,19 @@ export default function VendingFormTab({
 
     const submitLabel = isProcessing
         ? 'Processing...'
+        : isLockedAfterSuccess
+        ? 'Purchased ✓ (Locked 35s)'
         : activeTab === 'voucher'
         ? `Generate & Print ${voucherQuantity} Airtime E-PIN Slip(s)`
         : activeTab === 'data'
         ? 'Buy Data Bundle Instantly'
         : 'Top-Up Airtime Instantly';
 
-    const submitGradient = activeTab === 'voucher'
-        ? 'from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300'
-        : 'from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300';
+    const submitGradient = isLockedAfterSuccess
+        ? 'from-emerald-600 to-emerald-500 text-white'
+        : activeTab === 'voucher'
+        ? 'from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950'
+        : 'from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950';
 
     return (
         <div className={`md:col-span-2 ${cardBg} border rounded-3xl p-5 shadow-xl`}>
@@ -121,7 +139,18 @@ export default function VendingFormTab({
                 )}
             </div>
 
-            <form onSubmit={handlePurchase} className="space-y-4">
+            <form
+                onSubmit={(e) => {
+                    if (isButtonDeactivated) {
+                        e.preventDefault();
+                        return;
+                    }
+                    if (typeof handlePurchase === 'function') {
+                        handlePurchase(e);
+                    }
+                }}
+                className="space-y-4"
+            >
                 {activeTab === 'data' && (
                     <div>
                         <label className={`block text-[10px] font-bold uppercase ${textSub} mb-1`}>
@@ -251,8 +280,11 @@ export default function VendingFormTab({
 
                 <button
                     type="submit"
-                    disabled={isProcessing}
-                    className={`w-full bg-gradient-to-r ${submitGradient} text-slate-950 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-all cursor-pointer shadow-lg`}
+                    disabled={isButtonDeactivated}
+                    aria-disabled={isButtonDeactivated}
+                    className={`w-full bg-gradient-to-r ${submitGradient} font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition-all shadow-lg disabled:opacity-55 disabled:cursor-not-allowed ${
+                        isButtonDeactivated ? 'pointer-events-none' : 'cursor-pointer'
+                    }`}
                 >
                     {submitLabel}
                 </button>
