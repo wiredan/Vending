@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { logAdminPdfEdit } from '../lib/pdfEditLog';
 
-// Point pdfjs-dist to its worker bundle (adjust if your bundler copies the worker differently)
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url
@@ -14,8 +12,6 @@ function sampleBackgroundColor(ctx, box, scale) {
   const y = Math.max(0, Math.floor(box.y * scale));
   const w = Math.max(1, Math.ceil(box.width * scale));
   const h = Math.max(1, Math.ceil(box.height * scale));
-
-  // Sample 2px outside the left/top edge when possible to avoid clipping glyphs
   const sx = Math.max(0, x - 2);
   const sy = Math.max(0, y - 2);
   const sw = Math.min(ctx.canvas.width - sx, w + 4);
@@ -44,13 +40,13 @@ function sampleBackgroundColor(ctx, box, scale) {
       return `rgb(${Math.round(r / count)}, ${Math.round(g / count)}, ${Math.round(b / count)})`;
     }
   } catch {
-    // Fallback if canvas sampling is restricted
+    // Fallback on restricted canvas
   }
 
   return '#ffffff';
 }
 
-export default function AdminPdfEditor() {
+export default function AdminPdfEditor({ onClose }) {
   const [file, setFile] = useState(null);
   const [pdfBytes, setPdfBytes] = useState(null);
   const [pageCount, setPageCount] = useState(1);
@@ -58,11 +54,10 @@ export default function AdminPdfEditor() {
   const [textItems, setTextItems] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [replacementText, setReplacementText] = useState('');
-  const [editsByPage, setEditsByPage] = useState({}); // { [pageNum]: { [itemId]: { ...item, newText } } }
-  const [saveMode, setSaveMode] = useState('flatten'); // 'flatten' | 'overlay'
-  const [renderScale, setRenderScale] = useState(2); // 2x high-DPI for crisp delete-and-replace
+  const [editsByPage, setEditsByPage] = useState({});
+  const [saveMode, setSaveMode] = useState('flatten');
+  const [renderScale, setRenderScale] = useState(2);
   const [statusMessage, setStatusMessage] = useState('');
-  const [auditWarning, setAuditWarning] = useState('');
   const [isBusy, setIsBusy] = useState(false);
 
   const canvasRef = useRef(null);
@@ -75,13 +70,11 @@ export default function AdminPdfEditor() {
     0
   );
 
-  // Load uploaded PDF into pdf.js and retain raw bytes for pdf-lib
   async function handleFileChange(e) {
     const nextFile = e.target.files?.[0];
     if (!nextFile) return;
 
     setIsBusy(true);
-    setAuditWarning('');
     setStatusMessage('Loading PDF...');
     setSelectedId(null);
     setReplacementText('');
@@ -90,8 +83,7 @@ export default function AdminPdfEditor() {
     try {
       const buffer = await nextFile.arrayBuffer();
       const bytes = new Uint8Array(buffer);
-      const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() });
-      const pdfDoc = await loadingTask.promise;
+      const pdfDoc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
 
       pdfDocRef.current = pdfDoc;
       setFile(nextFile);
@@ -106,7 +98,6 @@ export default function AdminPdfEditor() {
     }
   }
 
-  // Render active page + extract selectable text boxes
   useEffect(() => {
     let cancelled = false;
 
@@ -124,8 +115,8 @@ export default function AdminPdfEditor() {
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
-
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+
       await page.render({ canvasContext: ctx, viewport }).promise;
       if (cancelled) return;
 
@@ -134,7 +125,6 @@ export default function AdminPdfEditor() {
 
       textContent.items.forEach((item, index) => {
         if (!('str' in item) || !item.str.trim()) return;
-
         const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
         const fontHeight = Math.max(10, Math.hypot(tx[2], tx[3]));
         const width = Math.max(12, item.width * renderScale);
@@ -149,7 +139,6 @@ export default function AdminPdfEditor() {
           width: width / renderScale,
           height: fontHeight / renderScale,
           fontSize: fontHeight / renderScale,
-          // PDF coordinate space (bottom-left origin) for pdf-lib overlay mode
           pdfX: item.transform[4],
           pdfY: item.transform[5],
         });
@@ -159,9 +148,7 @@ export default function AdminPdfEditor() {
     }
 
     renderPage().catch((err) => {
-      if (!cancelled) {
-        setStatusMessage(`Render error: ${err?.message || 'Unable to render page'}`);
-      }
+      if (!cancelled) setStatusMessage(`Render error: ${err?.message || 'Unable to render page'}`);
     });
 
     return () => {
@@ -178,7 +165,6 @@ export default function AdminPdfEditor() {
   function handleApplyEditToPage(e) {
     e.preventDefault();
     if (!selectedId) return;
-
     const target = textItems.find((t) => t.id === selectedId);
     if (!target) return;
 
@@ -186,10 +172,7 @@ export default function AdminPdfEditor() {
       ...prev,
       [pageNum]: {
         ...(prev[pageNum] || {}),
-        [selectedId]: {
-          ...target,
-          newText: replacementText,
-        },
+        [selectedId]: { ...target, newText: replacementText },
       },
     }));
     setStatusMessage(`Staged edit on page ${pageNum}.`);
@@ -207,48 +190,10 @@ export default function AdminPdfEditor() {
     }
   }
 
-  async function handleExportPdf({ file: targetFile, pdfBytes: exportedBytes, pagesTotal, editsCount, mode }) {
-    setAuditWarning('');
-
-    // 1. Trigger browser download immediately
-    const blob = new Blob([exportedBytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `edited-${targetFile.name}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-
-    // 2. Log the export in D1 (non-blocking for the download)
-    const result = await logAdminPdfEdit({
-      fileName: targetFile.name,
-      fileSizeBytes: exportedBytes.byteLength,
-      pagesTotal,
-      editsCount,
-      saveMode: mode,
-      status: 'exported',
-    });
-
-    if (!result.ok) {
-      if (result.status === 401 || result.status === 403) {
-        setAuditWarning('PDF downloaded, but your admin session is not authorized to log this edit.');
-      } else {
-        setAuditWarning(`PDF downloaded, but audit logging failed: ${result.error}`);
-      }
-    }
-  }
-
   async function buildAndExport() {
     if (!file || !pdfBytes || !pdfDocRef.current) return;
-
     setIsBusy(true);
-    setStatusMessage(
-      saveMode === 'flatten'
-        ? 'Flattening pages and deleting old text...'
-        : 'Applying overlay edits with pdf-lib...'
-    );
+    setStatusMessage('Exporting PDF...');
 
     try {
       let finalBytes;
@@ -261,22 +206,19 @@ export default function AdminPdfEditor() {
         for (let p = 1; p <= pageCount; p++) {
           const page = await pdfDocRef.current.getPage(p);
           const viewport = page.getViewport({ scale: renderScale });
-
           scratchCanvas.width = Math.floor(viewport.width);
           scratchCanvas.height = Math.floor(viewport.height);
           scratchCtx.clearRect(0, 0, scratchCanvas.width, scratchCanvas.height);
 
           await page.render({ canvasContext: scratchCtx, viewport }).promise;
 
-          const pageEdits = Object.values(editsByPage[p] || {});
-          for (const edit of pageEdits) {
+          for (const edit of Object.values(editsByPage[p] || {})) {
             const bgColor = sampleBackgroundColor(scratchCtx, edit, renderScale);
             const rx = Math.max(0, Math.floor(edit.x * renderScale));
             const ry = Math.max(0, Math.floor(edit.y * renderScale));
             const rw = Math.max(2, Math.ceil(edit.width * renderScale));
             const rh = Math.max(2, Math.ceil(edit.height * renderScale));
 
-            // Delete old visual text area and paint replacement cleanly
             scratchCtx.fillStyle = bgColor;
             scratchCtx.fillRect(rx - 1, ry - 1, rw + 2, rh + 2);
 
@@ -287,10 +229,8 @@ export default function AdminPdfEditor() {
             scratchCtx.fillText(edit.newText, rx, ry + rh - 1);
           }
 
-          const pngDataUrl = scratchCanvas.toDataURL('image/png');
-          const pngBytes = await fetch(pngDataUrl).then((r) => r.arrayBuffer());
+          const pngBytes = await fetch(scratchCanvas.toDataURL('image/png')).then((r) => r.arrayBuffer());
           const embeddedPng = await outDoc.embedPng(pngBytes);
-
           const pdfPage = outDoc.addPage([viewport.width / renderScale, viewport.height / renderScale]);
           pdfPage.drawImage(embeddedPng, {
             x: 0,
@@ -299,10 +239,8 @@ export default function AdminPdfEditor() {
             height: pdfPage.getHeight(),
           });
         }
-
         finalBytes = await outDoc.save();
       } else {
-        // Overlay mode via pdf-lib (keeps selectable PDF structure, does not strip hidden streams)
         const doc = await PDFDocument.load(pdfBytes);
         const font = await doc.embedFont(StandardFonts.Helvetica);
         const pages = doc.getPages();
@@ -310,7 +248,6 @@ export default function AdminPdfEditor() {
         for (let p = 1; p <= pageCount; p++) {
           const pageEdits = Object.values(editsByPage[p] || {});
           if (!pageEdits.length) continue;
-
           const pdfPage = pages[p - 1];
           for (const edit of pageEdits) {
             const size = Math.max(8, edit.fontSize || 12);
@@ -330,30 +267,22 @@ export default function AdminPdfEditor() {
             });
           }
         }
-
         finalBytes = await doc.save();
       }
 
-      await handleExportPdf({
-        file,
-        pdfBytes: finalBytes,
-        pagesTotal: pageCount,
-        editsCount: totalEditsCount,
-        mode: saveMode,
-      });
+      const blob = new Blob([finalBytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `edited-${file.name}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
 
-      setStatusMessage(`Exported edited-${file.name} (${totalEditsCount} edit${totalEditsCount === 1 ? '' : 's'}).`);
+      setStatusMessage(`Downloaded edited-${file.name}.`);
     } catch (err) {
       setStatusMessage(`Export failed: ${err?.message || 'Unknown error'}`);
-      await logAdminPdfEdit({
-        fileName: file.name,
-        fileSizeBytes: pdfBytes.byteLength,
-        pagesTotal: pageCount,
-        editsCount: totalEditsCount,
-        saveMode,
-        status: 'failed',
-        notes: err?.message || 'Export error',
-      });
     } finally {
       setIsBusy(false);
     }
@@ -363,64 +292,52 @@ export default function AdminPdfEditor() {
   const canvasHeight = viewportRef.current?.height || 800;
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section className="my-4 space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">Admin PDF Text Editor</h2>
-          <p className="text-xs text-slate-500">
-            datapurchase.uk internal tool — click a text block to stage a replacement, then export.
-          </p>
+          <h2 className="text-lg font-semibold text-slate-900">PDF Text Editor</h2>
+          <p className="text-xs text-slate-500">Click text on a page, enter replacement, and download.</p>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
           <label className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
             Upload PDF
-            <input
-              type="file"
-              accept="application/pdf"
-              onChange={handleFileChange}
-              className="hidden"
-            />
+            <input type="file" accept="application/pdf" onChange={handleFileChange} className="hidden" />
           </label>
-
           <select
             value={saveMode}
             onChange={(e) => setSaveMode(e.target.value)}
             className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700"
-            aria-label="Export mode"
           >
-            <option value="flatten">Flatten &amp; Delete Old Text (Recommended)</option>
-            <option value="overlay">Overlay Only (pdf-lib)</option>
+            <option value="flatten">Flatten &amp; Delete Old Text</option>
+            <option value="overlay">Overlay Only</option>
           </select>
-
           <button
             type="button"
             disabled={!file || isBusy}
             onClick={buildAndExport}
-            className="rounded-lg bg-slate-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-lg bg-slate-900 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
           >
             {isBusy ? 'Working...' : `Export PDF (${totalEditsCount})`}
           </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700"
+            >
+              Close
+            </button>
+          )}
         </div>
       </div>
 
-      {statusMessage && (
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">{statusMessage}</p>
-      )}
-
-      {auditWarning && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          {auditWarning}
-        </p>
-      )}
+      {statusMessage && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">{statusMessage}</p>}
 
       {file && (
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <div className="space-y-2 overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-3">
             <div className="flex items-center justify-between text-xs text-slate-600">
-              <span>
-                Page {pageNum} of {pageCount}
-              </span>
+              <span>Page {pageNum} of {pageCount}</span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -442,21 +359,16 @@ export default function AdminPdfEditor() {
                   value={renderScale}
                   onChange={(e) => setRenderScale(Number(e.target.value))}
                   className="rounded border border-slate-300 bg-white px-1.5 py-1"
-                  aria-label="Render scale"
                 >
                   <option value={1.5}>1.5x</option>
-                  <option value={2}>2x (Sharp)</option>
-                  <option value={3}>3x (High-DPI)</option>
+                  <option value={2}>2x</option>
+                  <option value={3}>3x</option>
                 </select>
               </div>
             </div>
 
-            <div
-              className="relative mx-auto bg-white shadow"
-              style={{ width: `${canvasWidth}px`, height: `${canvasHeight}px` }}
-            >
+            <div className="relative mx-auto bg-white shadow" style={{ width: `${canvasWidth}px`, height: `${canvasHeight}px` }}>
               <canvas ref={canvasRef} className="block h-full w-full" />
-
               {textItems.map((item) => {
                 const isSelected = item.id === selectedId;
                 const staged = currentPageEdits[item.id];
@@ -465,7 +377,6 @@ export default function AdminPdfEditor() {
                     key={item.id}
                     type="button"
                     onClick={() => handleSelectItem(item)}
-                    title={staged ? `Edited: "${staged.newText}"` : item.str}
                     style={{
                       position: 'absolute',
                       left: `${item.x * renderScale}px`,
@@ -473,12 +384,12 @@ export default function AdminPdfEditor() {
                       width: `${Math.max(14, item.width * renderScale)}px`,
                       height: `${Math.max(12, item.height * renderScale)}px`,
                     }}
-                    className={`cursor-pointer border text-left transition ${
+                    className={`cursor-pointer border text-left ${
                       isSelected
                         ? 'border-blue-600 bg-blue-500/20'
                         : staged
                           ? 'border-emerald-600 bg-emerald-500/20'
-                          : 'border-transparent hover:border-blue-400/70 hover:bg-blue-400/10'
+                          : 'border-transparent hover:border-blue-400/70'
                     }`}
                   />
                 );
@@ -488,69 +399,30 @@ export default function AdminPdfEditor() {
 
           <aside className="space-y-3 rounded-lg border border-slate-200 p-3">
             <h3 className="text-sm font-semibold text-slate-900">Edit Selected Text</h3>
-
             {selectedId ? (
               <form onSubmit={handleApplyEditToPage} className="space-y-2.5">
-                <label className="block text-xs font-medium text-slate-600">
-                  Replacement text
-                  <textarea
-                    rows={3}
-                    value={replacementText}
-                    onChange={(e) => setReplacementText(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900"
-                  />
-                </label>
+                <textarea
+                  rows={3}
+                  value={replacementText}
+                  onChange={(e) => setReplacementText(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900"
+                />
                 <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="flex-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-                  >
+                  <button type="submit" className="flex-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white">
                     Stage Edit
                   </button>
                   <button
                     type="button"
                     onClick={() => handleClearPageEdit(selectedId)}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700"
                   >
                     Remove
                   </button>
                 </div>
               </form>
             ) : (
-              <p className="text-xs text-slate-500">
-                Click any highlighted text region on the PDF page to replace it.
-              </p>
+              <p className="text-xs text-slate-500">Click any text region on the page to edit.</p>
             )}
-
-            <div className="border-t border-slate-200 pt-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Staged Edits (Page {pageNum})
-              </h4>
-              <ul className="mt-2 space-y-1.5 text-xs">
-                {Object.values(currentPageEdits).length === 0 ? (
-                  <li className="text-slate-400">No edits staged on this page.</li>
-                ) : (
-                  Object.values(currentPageEdits).map((ed) => (
-                    <li
-                      key={ed.id}
-                      className="flex items-start justify-between gap-2 rounded bg-slate-50 p-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-slate-400 line-through">{ed.str}</div>
-                        <div className="truncate font-medium text-slate-800">{ed.newText}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleClearPageEdit(ed.id)}
-                        className="text-rose-600 hover:underline"
-                      >
-                        Undo
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-            </div>
           </aside>
         </div>
       )}
