@@ -14,8 +14,6 @@ import {
   FiX,
   FiUpload,
 } from 'react-icons/fi';
-import * as pdfjsLib from 'pdfjs-dist';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { useAuth } from './context/AuthContext';
 import Navbar, { THEME_CHANGE_EVENT, normalizeTheme, readSavedTheme, writeSavedTheme } from './components/Navbar';
 import AuthPage from './pages/AuthPage';
@@ -24,10 +22,25 @@ import VendingTeam from './pages/VendingTeam';
 
 const ALLOWED_PDF_EDITOR_EMAIL = 'mtlhumaid@gmail.com';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
+let pdfLibsPromise = null;
+function loadPdfLibs() {
+  if (!pdfLibsPromise) {
+    pdfLibsPromise = Promise.all([
+      import(/* @vite-ignore */ 'https://esm.sh/pdf-lib@1.17.1'),
+      import(/* @vite-ignore */ 'https://esm.sh/pdfjs-dist@4.10.38'),
+    ]).then(([pdfLib, pdfjsLib]) => {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://esm.sh/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+      return {
+        PDFDocument: pdfLib.PDFDocument,
+        StandardFonts: pdfLib.StandardFonts,
+        rgb: pdfLib.rgb,
+        pdfjsLib,
+      };
+    });
+  }
+  return pdfLibsPromise;
+}
 
 function sampleBackgroundColor(ctx, box, scale) {
   const x = Math.max(0, Math.floor(box.x * scale));
@@ -98,12 +111,13 @@ function InlinePdfEditorPanel({ theme = 'white', onClose }) {
     if (!nextFile) return;
 
     setIsBusy(true);
-    setStatusMessage('Loading PDF...');
+    setStatusMessage('Loading PDF engine and file...');
     setSelectedId(null);
     setReplacementText('');
     setEditsByPage({});
 
     try {
+      const { pdfjsLib } = await loadPdfLibs();
       const buffer = await nextFile.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const pdfDoc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
@@ -130,6 +144,9 @@ function InlinePdfEditorPanel({ theme = 'white', onClose }) {
       const pdfDoc = pdfDocRef.current;
       const canvas = canvasRef.current;
       if (!pdfDoc || !canvas) return;
+
+      const { pdfjsLib } = await loadPdfLibs();
+      if (cancelled) return;
 
       const page = await pdfDoc.getPage(pageNum);
       if (cancelled) return;
@@ -221,6 +238,7 @@ function InlinePdfEditorPanel({ theme = 'white', onClose }) {
     setStatusMessage('Exporting PDF...');
 
     try {
+      const { PDFDocument, StandardFonts, rgb } = await loadPdfLibs();
       let finalBytes;
 
       if (saveMode === 'flatten') {
