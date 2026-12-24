@@ -42,6 +42,44 @@ function loadPdfLibs() {
   return pdfLibsPromise;
 }
 
+async function logAdminPdfEdit(
+  {
+    fileName,
+    fileSizeBytes = 0,
+    pagesTotal = 1,
+    editsCount = 0,
+    saveMode = 'flatten',
+    status = 'exported',
+    notes = '',
+  },
+  timeoutMs = 8000
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    await fetch('/api/admin/pdf-edit/log', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file_name: fileName,
+        file_size_bytes: fileSizeBytes,
+        pages_total: pagesTotal,
+        edits_count: editsCount,
+        save_mode: saveMode,
+        status,
+        notes,
+      }),
+      signal: controller.signal,
+    });
+  } catch {
+    // Intentionally swallowed so PDF export/download is never disrupted.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sampleBackgroundColor(ctx, box, scale) {
   const x = Math.max(0, Math.floor(box.x * scale));
   const y = Math.max(0, Math.floor(box.y * scale));
@@ -329,8 +367,29 @@ function InlinePdfEditorPanel({ theme = 'white', onClose }) {
       URL.revokeObjectURL(url);
 
       setStatusMessage(`Downloaded edited-${file.name}.`);
+
+      void logAdminPdfEdit({
+        fileName: file.name,
+        fileSizeBytes: file.size || finalBytes.byteLength || 0,
+        pagesTotal: pageCount,
+        editsCount: totalEditsCount,
+        saveMode,
+        status: 'exported',
+        notes: `renderScale=${renderScale}x`,
+      });
     } catch (err) {
-      setStatusMessage(`Export failed: ${err?.message || 'Unknown error'}`);
+      const message = err?.message || 'Unknown error';
+      setStatusMessage(`Export failed: ${message}`);
+
+      void logAdminPdfEdit({
+        fileName: file.name,
+        fileSizeBytes: file.size || pdfBytes?.byteLength || 0,
+        pagesTotal: pageCount,
+        editsCount: totalEditsCount,
+        saveMode,
+        status: 'failed',
+        notes: message.slice(0, 240),
+      });
     } finally {
       setIsBusy(false);
     }
