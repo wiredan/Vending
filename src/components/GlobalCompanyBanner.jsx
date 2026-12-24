@@ -8,14 +8,26 @@ import {
   FiCompass,
   FiTarget,
   FiCode,
+  FiEdit3,
 } from 'react-icons/fi';
 
 export default function GlobalCompanyBanner({
   brandName = 'DATAPURCHASE.UK',
   websiteUrl = 'https://datapurchase.uk',
   websiteLabel = 'datapurchase.uk',
+  canEditPdf = true,
+  editPdfHref = '#edit-pdf',
+  editPdfLabel = 'Edit PDF',
+  onEditPdf,
 }) {
   const [expanded, setExpanded] = useState(false);
+
+  const handleEditClick = (event) => {
+    if (typeof onEditPdf === 'function') {
+      event.preventDefault();
+      onEditPdf(event);
+    }
+  };
 
   return (
     <header
@@ -28,7 +40,21 @@ export default function GlobalCompanyBanner({
 
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6 py-2">
         {/* Clean Right-Aligned Utility Action Bar */}
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex items-center justify-end gap-2.5 sm:gap-3">
+          {canEditPdf && (
+            <a
+              href={editPdfHref}
+              onClick={handleEditClick}
+              className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-extrabold uppercase tracking-[0.06em] text-slate-800 bg-slate-50 hover:bg-blue-50/90 hover:text-blue-700 border border-slate-200/90 hover:border-blue-300/90 shadow-2xs transition-all duration-150 shrink-0 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            >
+              <FiEdit3
+                size={13}
+                className="text-blue-600 transition-transform duration-150 group-hover:-translate-y-px"
+              />
+              <span>{editPdfLabel}</span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
