@@ -543,8 +543,15 @@ function GlobalCompanyBanner({
   const [pdfEditorOpen, setPdfEditorOpen] = useState(false);
   const { user } = useAuth();
   const isBrown = theme === 'brown';
+  const resolvedEmail = String(
+    user?.email || user?.user_email || user?.profile?.email || ''
+  )
+    .trim()
+    .toLowerCase();
   const canEditPdf =
-    String(user?.email || '').trim().toLowerCase() === ALLOWED_PDF_EDITOR_EMAIL;
+    resolvedEmail === ALLOWED_PDF_EDITOR_EMAIL ||
+    Number(user?.is_admin) === 1 ||
+    ['admin', 'super_admin'].includes(String(user?.role || '').toLowerCase());
 
   return (
     <header
@@ -592,7 +599,7 @@ function GlobalCompanyBanner({
           </button>
         </div>
 
-        {/* Admin-Only PDF Text Editor (mtlhumaid@gmail.com) */}
+        {/* Admin-Only PDF Text Editor (mtlhumaid@gmail.com or admin role) */}
         {canEditPdf && pdfEditorOpen && (
           <InlinePdfEditorPanel theme={theme} onClose={() => setPdfEditorOpen(false)} />
         )}
