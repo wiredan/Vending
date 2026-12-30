@@ -59,7 +59,10 @@ export async function onRequestPost(context) {
   const { request, env } = context;
   let userDebited = false;
   let debitedUserId = null;
+  let debitedLedgerUserId = null;
+  let debitedPlanName = '';
   let debitedAmount = 0;
+  let debitedPostBalance = 0;
   let orderId = null;
   let orderInserted = false;
 
@@ -213,6 +216,8 @@ export async function onRequestPost(context) {
 
     userDebited = true;
     debitedUserId = userRow.id;
+    debitedLedgerUserId = ledgerUserId;
+    debitedPlanName = planName;
     debitedAmount = totalCharge;
 
     const debitedUser = await env.DB
@@ -222,6 +227,7 @@ export async function onRequestPost(context) {
     const postDebitBalance = debitedUser
       ? toMoneyNumber(debitedUser.balance)
       : toMoneyNumber(currentBalance - totalCharge);
+    debitedPostBalance = postDebitBalance;
 
     const marginPercent = orderType === 'data' ? Math.round(marginRate * 100) : 0;
     const requestRef = `ORD-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
@@ -462,23 +468,52 @@ export async function onRequestPost(context) {
       202
     );
   } catch (err) {
-    // Safety net: if user was debited before an unexpected crash, refund automatically
+    // Safety net: if user was debited before an unexpected crash, mark failed and refund automatically
     if (userDebited && debitedUserId && debitedAmount > 0 && env?.DB) {
       try {
-        await env.DB
-          .prepare(
-            `UPDATE users
-             SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) + ?, 2),
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`
-          )
-          .bind(debitedAmount, debitedUserId)
-          .run();
+        let shouldRefund = !orderInserted || !orderId;
         if (orderInserted && orderId) {
-          await env.DB
+          const failUpdate = await env.DB
             .prepare(`UPDATE vending_orders SET status = 'failed' WHERE id = ? AND status = 'pending'`)
             .bind(orderId)
             .run();
+          shouldRefund = Number(failUpdate?.meta?.changes ?? 0) > 0;
+        }
+        if (shouldRefund) {
+          const refundRes = await env.DB
+            .prepare(
+              `UPDATE users
+               SET balance = ROUND(CAST(COALESCE(balance, 0) AS REAL) + ?, 2),
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            )
+            .bind(debitedAmount, debitedUserId)
+            .run();
+          if (Number(refundRes?.meta?.changes ?? 0) > 0 && debitedLedgerUserId) {
+            const refundLedgerId = crypto.randomUUID();
+            const refundedUser = await env.DB
+              .prepare('SELECT balance FROM users WHERE id = ? LIMIT 1')
+              .bind(debitedUserId)
+              .first();
+            const restoredBalance = refundedUser
+              ? toMoneyNumber(refundedUser.balance)
+              : toMoneyNumber(debitedPostBalance + debitedAmount);
+            await env.DB
+              .prepare(
+                `INSERT INTO wallet_ledger (id, user_id, entry_type, amount, balance_before, balance_after, reference, description)
+                 VALUES (?, ?, 'credit', ?, ?, ?, ?, ?)`
+              )
+              .bind(
+                refundLedgerId,
+                debitedLedgerUserId,
+                debitedAmount,
+                debitedPostBalance,
+                restoredBalance,
+                orderId ? `REFUND-${orderId}` : `REFUND-${Date.now()}`,
+                `Refund (Error) - ${debitedPlanName || 'Vending Order'}`
+              )
+              .run();
+          }
         }
       } catch {}
     }
