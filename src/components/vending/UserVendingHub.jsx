@@ -1022,6 +1022,7 @@ export default function UserVendingHub() {
 
         purchaseInFlightRef.current = true;
         recentPurchaseRef.current = { key: purchaseKey, ts: now };
+        const balanceBeforeAttempt = Number(walletBalanceRef.current || 0);
         const initialMeta = {
             network: String(payload.network || '').toUpperCase(),
             planName: payload.planName || (isAirtime ? 'Airtime Top-Up' : payload.productCode || 'Data Bundle'),
@@ -1075,13 +1076,15 @@ export default function UserVendingHub() {
 
                 const returnedBal = Number(result.newBalance ?? result.balance ?? result.current_balance);
                 if (Number.isFinite(returnedBal)) {
+                    walletBalanceRef.current = returnedBal;
                     setWalletBalance(returnedBal);
                     vendingCache.set('balance', returnedBal, rawUserId);
                     if (typeof updateUser === 'function') {
                         updateUser({ balance: returnedBal });
                     }
                 } else if (Number.isFinite(Number(payload.amount)) && Number(payload.amount) > 0) {
-                    const optimisticBal = Math.max(0, Number(walletBalanceRef.current || 0) - Number(payload.amount));
+                    const optimisticBal = Math.max(0, Number(balanceBeforeAttempt) - Number(payload.amount));
+                    walletBalanceRef.current = optimisticBal;
                     setWalletBalance(optimisticBal);
                     vendingCache.set('balance', optimisticBal, rawUserId);
                     if (typeof updateUser === 'function') {
@@ -1095,10 +1098,19 @@ export default function UserVendingHub() {
             } else if (result.pending) {
                 const heldBal = Number(result.newBalance ?? result.balance ?? result.current_balance);
                 if (Number.isFinite(heldBal)) {
+                    walletBalanceRef.current = heldBal;
                     setWalletBalance(heldBal);
                     vendingCache.set('balance', heldBal, rawUserId);
                     if (typeof updateUser === 'function') {
                         updateUser({ balance: heldBal });
+                    }
+                } else if (Number.isFinite(Number(payload.amount)) && Number(payload.amount) > 0) {
+                    const debitedBal = Math.max(0, Number(balanceBeforeAttempt) - Number(payload.amount));
+                    walletBalanceRef.current = debitedBal;
+                    setWalletBalance(debitedBal);
+                    vendingCache.set('balance', debitedBal, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: debitedBal });
                     }
                 }
                 setTransactions(prev => {
@@ -1125,10 +1137,18 @@ export default function UserVendingHub() {
             } else {
                 const restoredBal = Number(result.newBalance ?? result.balance ?? result.current_balance);
                 if (Number.isFinite(restoredBal)) {
+                    walletBalanceRef.current = restoredBal;
                     setWalletBalance(restoredBal);
                     vendingCache.set('balance', restoredBal, rawUserId);
                     if (typeof updateUser === 'function') {
                         updateUser({ balance: restoredBal });
+                    }
+                } else if (Number(walletBalanceRef.current || 0) < balanceBeforeAttempt) {
+                    walletBalanceRef.current = balanceBeforeAttempt;
+                    setWalletBalance(balanceBeforeAttempt);
+                    vendingCache.set('balance', balanceBeforeAttempt, rawUserId);
+                    if (typeof updateUser === 'function') {
+                        updateUser({ balance: balanceBeforeAttempt });
                     }
                 }
                 clearClientIntent(storageKey);
@@ -1138,6 +1158,14 @@ export default function UserVendingHub() {
                 fetchTransactionDetails();
             }
         } catch {
+            if (Number(walletBalanceRef.current || 0) < balanceBeforeAttempt) {
+                walletBalanceRef.current = balanceBeforeAttempt;
+                setWalletBalance(balanceBeforeAttempt);
+                vendingCache.set('balance', balanceBeforeAttempt, rawUserId);
+                if (typeof updateUser === 'function') {
+                    updateUser({ balance: balanceBeforeAttempt });
+                }
+            }
             recentPurchaseRef.current = { key: '', ts: 0 };
             setTrackedVendingStatus('❌ Network error.');
         } finally {
@@ -1337,7 +1365,7 @@ export default function UserVendingHub() {
                                 Verified Settlement • Single Purchase Locked
                             </div>
                             <div className="text-sm font-black tracking-wide text-emerald-950">
-                                Successful
+                                Completed
                             </div>
                             {displayedPurchaseDetails && (
                                 <div className="text-xs font-mono text-emerald-950/90 space-y-0.5 pt-0.5">
